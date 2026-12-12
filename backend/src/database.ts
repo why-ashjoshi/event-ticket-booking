@@ -53,6 +53,23 @@ export function openDatabase(filename = process.env.DATABASE_PATH ?? 'data/event
         PRAGMA user_version = 3;
       `);
     }
+    if (version < 4) {
+      db.exec(`
+        CREATE TABLE bookings (
+          id INTEGER PRIMARY KEY,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+          event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE RESTRICT,
+          tickets INTEGER NOT NULL CHECK (tickets > 0),
+          ticket_price_paise INTEGER NOT NULL CHECK (ticket_price_paise >= 0),
+          total_price_paise INTEGER GENERATED ALWAYS AS (tickets * ticket_price_paise) STORED,
+          booked_at_ms INTEGER NOT NULL,
+          status TEXT NOT NULL DEFAULT 'confirmed' CHECK (status IN ('confirmed', 'cancelled'))
+        ) STRICT;
+        CREATE INDEX bookings_by_user ON bookings(user_id, booked_at_ms);
+        CREATE INDEX bookings_by_event ON bookings(event_id);
+        PRAGMA user_version = 4;
+      `);
+    }
     db.exec('COMMIT');
     return db;
   } catch (error) {

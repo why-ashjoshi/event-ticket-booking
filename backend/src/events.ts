@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { Router, type RequestHandler } from 'express';
 import { requireAdmin } from './authentication.js';
+import { bookTickets } from './bookings.js';
 import { noFilters, parseFilters, validateEvent } from './event-input.js';
 
 const eventFields = `
@@ -97,6 +98,19 @@ export function createEventsRouter(db: DatabaseSync) {
       throw error;
     } finally {
       if (db.isTransaction) db.exec('ROLLBACK');
+    }
+  });
+
+  router.post('/:id/book', requireEventId, (request, response) => {
+    try {
+      const result = bookTickets(db, response.locals.user.id, response.locals.eventId, request.body?.tickets);
+      if (result.error) return response.status(result.status).json({ error: result.error });
+      response.status(201).json({ booking: result.booking, seatsAvailable: result.seatsAvailable });
+    } catch (error) {
+      if (error instanceof Error && 'errcode' in error && error.errcode === 5) {
+        return response.status(503).json({ error: 'The booking system is busy. Please try again.' });
+      }
+      response.status(500).json({ error: 'Could not save the booking.' });
     }
   });
 
