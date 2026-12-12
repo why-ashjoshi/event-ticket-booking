@@ -1,5 +1,27 @@
 import type { DatabaseSync } from 'node:sqlite';
 
+const bookingFields = `
+  bookings.id AS id, user_id AS userId, event_id AS eventId, tickets,
+  ticket_price_paise / 100.0 AS ticketPrice, total_price_paise / 100.0 AS totalPrice,
+  strftime('%Y-%m-%dT%H:%M:%fZ', booked_at_ms / 1000.0, 'unixepoch') AS bookedAt, status
+`;
+
+export function listBookings(db: DatabaseSync, userId: number) {
+  const rows = db.prepare(`
+    SELECT ${bookingFields}, event_code AS eventCode, name, venue, category,
+      strftime('%Y-%m-%dT%H:%M:%fZ', starts_at_ms / 1000.0, 'unixepoch') AS startsAt,
+      (status = 'confirmed' AND starts_at_ms > ?) AS canCancel
+    FROM bookings JOIN events ON events.id = bookings.event_id
+    WHERE user_id = ?
+    ORDER BY booked_at_ms DESC, bookings.id DESC
+  `).all(Date.now(), userId);
+  return rows.map(({ eventCode, name, venue, category, startsAt, canCancel, ...booking }) => ({
+    ...booking,
+    event: { eventCode, name, venue, category, startsAt },
+    canCancel: Boolean(canCancel),
+  }));
+}
+
 function allocationFailure(db: DatabaseSync, eventId: number, bookedAt: number) {
   const existing = db.prepare('SELECT starts_at_ms FROM events WHERE id = ?').get(eventId);
   if (!existing) return { status: 404, error: 'Event not found.' };
@@ -33,9 +55,7 @@ export function bookTickets(db: DatabaseSync, userId: number, eventId: number, t
     const booking = db.prepare(`
       INSERT INTO bookings (user_id, event_id, tickets, ticket_price_paise, booked_at_ms)
       VALUES (?, ?, ?, ?, ?)
-      RETURNING id, user_id AS userId, event_id AS eventId, tickets,
-        ticket_price_paise / 100.0 AS ticketPrice, total_price_paise / 100.0 AS totalPrice,
-        strftime('%Y-%m-%dT%H:%M:%fZ', booked_at_ms / 1000.0, 'unixepoch') AS bookedAt, status
+      RETURNING ${bookingFields}
     `).get(userId, eventId, tickets, price, bookedAt);
     if (!booking) throw new Error('Booking insert did not return a record.');
     db.exec('COMMIT');
