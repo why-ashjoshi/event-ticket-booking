@@ -22,6 +22,39 @@ export function listBookings(db: DatabaseSync, userId: number) {
   }));
 }
 
+export function cancelBooking(db: DatabaseSync, userId: number, bookingId: number) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const booking = db.prepare(`
+      UPDATE bookings SET status = 'cancelled'
+      WHERE id = ? AND user_id = ? AND status = 'confirmed'
+        AND EXISTS (
+          SELECT 1 FROM events WHERE events.id = bookings.event_id AND starts_at_ms > ?
+        )
+      RETURNING ${bookingFields}
+    `).get(bookingId, userId, Date.now());
+
+    if (!booking) {
+      const owned = db.prepare('SELECT status FROM bookings WHERE id = ? AND user_id = ?')
+        .get(bookingId, userId);
+      if (!owned) return { status: 404, error: 'Booking not found.' };
+      if (owned.status === 'cancelled') return { status: 409, error: 'Booking already cancelled.' };
+      return { status: 409, error: 'This event has already started.' };
+    }
+
+    const event = db.prepare(`
+      UPDATE events SET seats_available = seats_available + ?
+      WHERE id = ? AND seats_available <= ?
+      RETURNING seats_available
+    `).get(booking.tickets, booking.eventId, Number.MAX_SAFE_INTEGER - Number(booking.tickets));
+    if (!event) return { status: 409, error: 'Could not restore the booking seats.' };
+    db.exec('COMMIT');
+    return { status: 200, booking, seatsAvailable: event.seats_available };
+  } finally {
+    if (db.isTransaction) db.exec('ROLLBACK');
+  }
+}
+
 function allocationFailure(db: DatabaseSync, eventId: number, bookedAt: number) {
   const existing = db.prepare('SELECT starts_at_ms FROM events WHERE id = ?').get(eventId);
   if (!existing) return { status: 404, error: 'Event not found.' };
