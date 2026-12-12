@@ -15,6 +15,13 @@ function parseStart(value: unknown): number | undefined {
   if (year >= 0 && year <= 9999) return start.getTime();
 }
 
+function toPaise(price: unknown): number | undefined {
+  if (typeof price !== 'number') return;
+  // Check the round trip so fractions of a paise cannot be silently rounded.
+  const paise = Math.round(price * 100);
+  if (Number.isSafeInteger(paise) && paise >= 0 && paise / 100 === price) return paise;
+}
+
 function validateEvent(body: Record<string, unknown>) {
   const { eventCode, name, venue, category, ticketPrice, seatsAvailable } = body;
   const text = { eventCode, name, venue, category };
@@ -28,9 +35,8 @@ function validateEvent(body: Record<string, unknown>) {
     return { error: 'startsAt must be an ISO date and time with a time zone.' };
   }
 
-  // Check the round trip so fractions of a paise cannot be silently rounded.
-  const paise = typeof ticketPrice === 'number' ? Math.round(ticketPrice * 100) : NaN;
-  if (!Number.isSafeInteger(paise) || paise < 0 || paise / 100 !== ticketPrice) {
+  const paise = toPaise(ticketPrice);
+  if (paise === undefined) {
     return { error: 'ticketPrice must be non-negative with up to two decimal places.' };
   }
   if (typeof seatsAvailable !== 'number' || !Number.isSafeInteger(seatsAvailable) || seatsAvailable < 0) {
@@ -43,6 +49,47 @@ function validateEvent(body: Record<string, unknown>) {
     category: String(category).trim(),
     startsAt, paise, seatsAvailable,
   };
+}
+
+const noFilters = {
+  name: null, venue: null, category: null,
+  fromDate: null, toDate: null, minPrice: null, maxPrice: null,
+};
+
+function parseFilters(query: Record<string, unknown>) {
+  const filters: Record<string, string | number | null> = { ...noFilters };
+  for (const field of Object.keys(noFilters)) {
+    const raw = query[field];
+    if (raw === undefined) continue;
+    if (typeof raw !== 'string' || !raw.trim()) {
+      return { error: `Provide a single non-empty ${field}.` };
+    }
+    const value = raw.trim();
+    if (field === 'fromDate' || field === 'toDate') {
+      const time = field === 'fromDate' ? 'T00:00:00.000Z' : 'T23:59:59.999Z';
+      const date = parseStart(/^\d{4}-\d{2}-\d{2}$/.test(value) ? value + time : value);
+      if (date === undefined) {
+        return { error: `${field} must be a calendar date or an ISO timestamp with a time zone.` };
+      }
+      filters[field] = date;
+    } else if (field === 'minPrice' || field === 'maxPrice') {
+      const paise = /^\d+(\.\d{1,2})?$/.test(value) ? toPaise(Number(value)) : undefined;
+      if (paise === undefined) {
+        return { error: `${field} must be a non-negative price with up to two decimal places.` };
+      }
+      filters[field] = paise;
+    } else {
+      filters[field] = value.toLowerCase();
+    }
+  }
+  const { fromDate, toDate, minPrice, maxPrice } = filters;
+  if (fromDate !== null && toDate !== null && fromDate > toDate) {
+    return { error: 'fromDate must be on or before toDate.' };
+  }
+  if (minPrice !== null && maxPrice !== null && minPrice > maxPrice) {
+    return { error: 'minPrice must be less than or equal to maxPrice.' };
+  }
+  return { filters };
 }
 
 const eventFields = `
@@ -65,6 +112,10 @@ export function createEventsRouter(db: DatabaseSync) {
       AND (:name IS NULL OR instr(lowercase(name), :name) > 0)
       AND (:venue IS NULL OR instr(lowercase(venue), :venue) > 0)
       AND (:category IS NULL OR lowercase(category) = :category)
+      AND (:fromDate IS NULL OR starts_at_ms >= :fromDate)
+      AND (:toDate IS NULL OR starts_at_ms <= :toDate)
+      AND (:minPrice IS NULL OR price_paise >= :minPrice)
+      AND (:maxPrice IS NULL OR price_paise <= :maxPrice)
     ORDER BY starts_at_ms, id
   `);
 
@@ -81,23 +132,14 @@ export function createEventsRouter(db: DatabaseSync) {
     response.status(201).json({ event });
   });
 
-  const noFilters = { name: null, venue: null, category: null };
   router.get('/', (_request, response) => {
     response.json({ events: upcoming.all({ now: Date.now(), ...noFilters }) });
   });
 
   router.get('/search', (request, response) => {
-    const filters: Record<string, string | null> = { ...noFilters };
-    const query = request.query;
-    for (const field of Object.keys(filters)) {
-      const value = query[field];
-      if (value === undefined) continue;
-      if (typeof value !== 'string' || !value.trim()) {
-        return response.status(400).json({ error: `Provide a single non-empty ${field}.` });
-      }
-      filters[field] = value.trim().toLowerCase();
-    }
-    response.json({ events: upcoming.all({ now: Date.now(), ...filters }) });
+    const result = parseFilters(request.query);
+    if (result.error !== undefined) return response.status(400).json(result);
+    response.json({ events: upcoming.all({ now: Date.now(), ...result.filters }) });
   });
 
   return router;
