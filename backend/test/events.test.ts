@@ -153,6 +153,61 @@ describe('Events', () => {
     });
   });
 
+  describe('DELETE /api/events/:id', () => {
+    function remove(id: number | string) {
+      return request(app).delete('/api/events/' + id).set('Authorization', admin);
+    }
+
+    it('removes only the requested event from storage, listings and search', async () => {
+      const first = await createEvent().expect(201);
+      const other = await createEvent({ eventCode: 'OTHER' }).expect(201);
+      await remove(first.body.event.id).expect(204);
+      await listEvents().expect(200, { events: [other.body.event] });
+      await search({ name: 'Acoustic' }).expect(200, { events: [other.body.event] });
+      expect(db.prepare('SELECT id FROM events').all()).toEqual([{ id: other.body.event.id }]);
+    });
+
+    it('keeps a retried delete from targeting a newly created replacement', async () => {
+      const original = await createEvent().expect(201);
+      await remove(original.body.event.id).expect(204);
+      const replacement = await createEvent().expect(201);
+      expect(replacement.body.event.id).not.toBe(original.body.event.id);
+      await remove(original.body.event.id).expect(404);
+      await listEvents().expect(200, { events: [replacement.body.event] });
+    });
+
+    it('keeps an event when a booking record references it', async () => {
+      const { body: { event } } = await createEvent().expect(201);
+      // Exercise a real foreign key until the booking API is available.
+      db.exec('CREATE TABLE booking_reference (event_id INTEGER REFERENCES events(id) ON DELETE RESTRICT)');
+      db.prepare('INSERT INTO booking_reference VALUES (?)').run(event.id);
+      const response = await remove(event.id).expect(409);
+      expect(response.body.error).toMatch(/booking/i);
+      await listEvents().expect(200, { events: [event] });
+      expect(db.prepare('SELECT event_id FROM booking_reference').get()).toEqual({ event_id: event.id });
+    });
+
+    it('reports invalid and missing IDs', async () => {
+      await remove('0').expect(400);
+      const missing = await remove(999).expect(404);
+      expect(missing.body.error).toMatch(/event not found/i);
+    });
+  });
+
+  it('requires a signed-in admin for all three mutations and leaves denied requests harmless', async () => {
+    const { body: { event } } = await createEvent().expect(201);
+    const path = '/api/events/' + event.id;
+    for (const action of [
+      () => request(app).put(path).send({ name: 'Edit' }),
+      () => request(app).post(path + '/add-seats').send({ seats: 5 }),
+      () => request(app).delete(path),
+    ]) {
+      await action().expect(401);
+      await action().set('Authorization', member).expect(403);
+    }
+    await listEvents().expect(200, { events: [event] });
+  });
+
   describe('GET /api/events/search', () => {
     it('requires authentication even when filters are supplied', async () => {
       await request(app).get('/api/events/search?venue=Pune').expect(401);
