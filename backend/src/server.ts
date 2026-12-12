@@ -2,7 +2,7 @@ import { createApp } from './app.js';
 import { openDatabase } from './database.js';
 
 const port = Number(process.env.PORT ?? 3000);
-const db = openDatabase(process.env.DATABASE_PATH ?? 'data/events.sqlite');
+const db = openDatabase();
 const server = createApp(db).listen(port, () => {
   const address = server.address();
   if (address && typeof address === 'object') {

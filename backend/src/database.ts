@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-export function openDatabase(filename: string): DatabaseSync {
+export function openDatabase(filename = process.env.DATABASE_PATH ?? 'data/events.sqlite'): DatabaseSync {
   mkdirSync(dirname(filename), { recursive: true });
   const db = new DatabaseSync(filename, { enableForeignKeyConstraints: true });
   try {
