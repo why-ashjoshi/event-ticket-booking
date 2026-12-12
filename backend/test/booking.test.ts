@@ -161,6 +161,19 @@ describe('Bookings', () => {
       expect(available(id)).toBe(0);
     });
 
+    it('keeps confirmed tickets returnable when an admin increases capacity', async () => {
+      const id = await createEvent({ seatsAvailable: 1 });
+      const { body: { booking } } = await book(id, 1).expect(201);
+      const path = '/api/events/' + id + '/add-seats';
+      await request(app).post(path).set('Authorization', admin)
+        .send({ seats: Number.MAX_SAFE_INTEGER }).expect(400);
+      expect(available(id)).toBe(0);
+      await cancel(booking.id).expect(200);
+      await request(app).post(path).set('Authorization', admin)
+        .send({ seats: Number.MAX_SAFE_INTEGER - 1 }).expect(200);
+      expect(available(id)).toBe(Number.MAX_SAFE_INTEGER);
+    });
+
     it.each([now, '2030-05-20T11:59:59.999Z'])('honours the rescheduled start at %s', async startsAt => {
       const id = await createEvent();
       const { body: { booking } } = await book(id, 1).expect(201);
