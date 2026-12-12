@@ -4,10 +4,16 @@ import { DatabaseSync } from 'node:sqlite';
 
 export function openDatabase(filename = process.env.DATABASE_PATH ?? 'data/events.sqlite'): DatabaseSync {
   mkdirSync(dirname(filename), { recursive: true });
-  const db = new DatabaseSync(filename, { enableForeignKeyConstraints: true });
+  const db = new DatabaseSync(filename, {
+    enableForeignKeyConstraints: true,
+    // Allow a competing process to finish a short write before reporting SQLITE_BUSY.
+    timeout: 2_000,
+  });
   try {
     // SQLite's built-in lower() only handles ASCII.
     db.function('lowercase', { deterministic: true }, value => String(value).toLowerCase());
+    // Readers can keep their snapshot while another connection commits a seat change.
+    db.exec('PRAGMA journal_mode = WAL');
     db.exec('BEGIN IMMEDIATE');
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
     if (version === 0) {

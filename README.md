@@ -142,6 +142,6 @@ Codex wrote the event creation, listing, database upgrade and admin setup tests 
 
 Codex wrote the search tests and implemented the filters using bound SQLite parameters. The tests cover literal text, time zone offsets, inclusive boundaries, combined filters and invalid ranges.
 
-Codex implemented the admin update, seat addition and deletion routes and wrote tests for conflicting edits, simultaneous increments and deletion retries. A failing test exposed SQLite ID reuse, which led to a migration that preserves existing events and retires deleted IDs. The deletion test uses a temporary foreign key to simulate booking history until the booking schema is implemented.
+Codex implemented the admin update, seat addition and deletion routes and wrote tests for conflicting edits, simultaneous increments and deletion retries. A failing test exposed SQLite ID reuse, which led to a migration that preserves existing events and retires deleted IDs. A two-server check exposed a lock conflict during seat additions. Codex reproduced it with a second SQLite connection and enabled write-ahead logging with a two-second lock timeout. The deletion test uses a temporary foreign key to simulate booking history until the booking schema is implemented.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.
