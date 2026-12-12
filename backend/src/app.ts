@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import express from 'express';
 import { createAuthRouter } from './auth.js';
-import { requireUser } from './authentication.js';
+import { requireAdmin, requireUser } from './authentication.js';
 import { loadSigningKey } from './tokens.js';
 
 export function createApp(db: DatabaseSync) {
@@ -16,6 +16,9 @@ export function createApp(db: DatabaseSync) {
   const signingKey = loadSigningKey();
   app.use('/api/auth', createAuthRouter(db, signingKey));
   app.use(['/api/events', '/api/bookings'], requireUser(db, signingKey));
+  app.post(['/api/events', '/api/events/:id/add-seats'], requireAdmin);
+  app.put('/api/events/:id', requireAdmin);
+  app.delete('/api/events/:id', requireAdmin);
 
   return app;
 }

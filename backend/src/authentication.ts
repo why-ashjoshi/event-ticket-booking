@@ -2,6 +2,13 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { RequestHandler } from 'express';
 import { verifyToken } from './tokens.js';
 
+export const requireAdmin: RequestHandler = (_request, response, next) => {
+  if (response.locals.user?.role !== 'admin') {
+    return response.status(403).json({ error: 'Administrator access is required.' });
+  }
+  next();
+};
+
 export function requireUser(db: DatabaseSync, signingKey: Buffer): RequestHandler {
   const findUser = db.prepare('SELECT id, email, role FROM users WHERE id = ?');
 
