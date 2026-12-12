@@ -64,6 +64,16 @@ describe('Bearer authentication', () => {
     expect(response.body).toEqual({ error: expect.any(String) });
   });
 
+  it('forbids ordinary users from managing events or adding seats', async () => {
+    await request(app).post('/api/auth/register').send(credentials).expect(201);
+    const login = await request(app).post('/api/auth/login').send(credentials).expect(200);
+    const bearer = 'Bearer ' + login.body.token;
+    await request(app).post('/api/events').set('Authorization', bearer).expect(403);
+    await request(app).put('/api/events/1').set('Authorization', bearer).expect(403);
+    await request(app).delete('/api/events/1').set('Authorization', bearer).expect(403);
+    await request(app).post('/api/events/1/add-seats').set('Authorization', bearer).expect(403);
+  });
+
   it('rejects malformed, tampered, expired and incorrectly scoped tokens', async () => {
     const key = Buffer.from(secret);
     db.prepare('INSERT INTO users (id, email, password_hash) VALUES (1, ?, ?)').run(credentials.email, 'unused');
