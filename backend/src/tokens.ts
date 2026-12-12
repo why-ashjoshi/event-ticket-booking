@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { SignJWT } from 'jose';
+import { errors, jwtVerify, SignJWT } from 'jose';
 
 const issuer = 'event-ticket-booking';
 const audience = 'booking-api';
@@ -24,4 +24,21 @@ export function issueToken(userId: string, key: Buffer): Promise<string> {
     .setIssuedAt()
     .setExpirationTime('1h')
     .sign(key);
+}
+
+export async function verifyToken(token: string, key: Buffer): Promise<number | undefined> {
+  try {
+    const { payload } = await jwtVerify(token, key, {
+      algorithms: ['HS256'],
+      issuer,
+      audience,
+      typ: 'JWT',
+      requiredClaims: ['sub', 'exp', 'iat'],
+      maxTokenAge: '1h',
+    });
+    const id = Number(payload.sub);
+    if (Number.isSafeInteger(id) && id > 0 && String(id) === payload.sub) return id;
+  } catch (error) {
+    if (!(error instanceof errors.JOSEError)) throw error;
+  }
 }
