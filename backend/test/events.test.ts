@@ -203,13 +203,13 @@ describe('Events', () => {
 
     it('keeps an event when a booking record references it', async () => {
       const { body: { event } } = await createEvent().expect(201);
-      // Exercise a real foreign key until the booking API is available.
-      db.exec('CREATE TABLE booking_reference (event_id INTEGER REFERENCES events(id) ON DELETE RESTRICT)');
-      db.prepare('INSERT INTO booking_reference VALUES (?)').run(event.id);
+      const booked = await request(app).post('/api/events/' + event.id + '/book')
+        .set('Authorization', member).send({ tickets: 1 }).expect(201);
       const response = await remove(event.id).expect(409);
       expect(response.body.error).toMatch(/booking/i);
-      await listEvents().expect(200, { events: [event] });
-      expect(db.prepare('SELECT event_id FROM booking_reference').get()).toEqual({ event_id: event.id });
+      await listEvents().expect(200, { events: [{ ...event, seatsAvailable: 49 }] });
+      expect(db.prepare('SELECT id, event_id FROM bookings').all())
+        .toEqual([{ id: booked.body.booking.id, event_id: event.id }]);
     });
 
     it('reports invalid and missing IDs', async () => {
