@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Worker } from 'node:worker_threads';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
@@ -127,6 +129,29 @@ describe('Events', () => {
       expect(first.body.event).toEqual({ ...event, seatsAvailable: 50 });
       await Promise.all([addSeats(event.id, 2).expect(200), addSeats(event.id, 5).expect(200)]);
       await listEvents().expect(200, { events: [{ ...event, seatsAvailable: 57 }] });
+    });
+
+    it('waits for a short write from a second database connection', async () => {
+      const { body: { event } } = await createEvent().expect(201);
+      // The second writer must be able to commit while the main thread waits in SQLite.
+      const writer = new Worker(`
+        const { DatabaseSync } = require('node:sqlite');
+        const { parentPort, workerData } = require('node:worker_threads');
+        const db = new DatabaseSync(workerData);
+        db.exec('BEGIN IMMEDIATE; UPDATE events SET seats_available = seats_available + 2');
+        parentPort.postMessage('locked');
+        setTimeout(() => {
+          db.exec('COMMIT');
+          db.close();
+        }, 250);
+      `, { eval: true, workerData: filename });
+      try {
+        await once(writer, 'message');
+        const result = await addSeats(event.id, 5).expect(200);
+        expect(result.body.event.seatsAvailable).toBe(57);
+      } finally {
+        await writer.terminate();
+      }
     });
 
     it('prevents a stale edit from overwriting added seats or changing other fields', async () => {
