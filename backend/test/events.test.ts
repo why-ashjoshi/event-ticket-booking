@@ -64,6 +64,58 @@ describe('Events', () => {
     return request(app).get('/api/events/search').set('Authorization', member).query(query);
   }
 
+  describe('PUT /api/events/:id', () => {
+    function update(id: number | string, changes: Record<string, unknown>) {
+      return request(app).put('/api/events/' + id).set('Authorization', admin).send(changes);
+    }
+
+    it('updates details while keeping the ID, the current code and omitted fields', async () => {
+      const { body: { event } } = await createEvent().expect(201);
+      const updated = await update(event.id, {
+        eventCode: ' pun-101 ', venue: ' New Hall ', ticketPrice: 0,
+      }).expect(200);
+      expect(updated.body.event).toEqual({ ...event, venue: 'New Hall', ticketPrice: 0 });
+      await search({ venue: 'New Hall', maxPrice: '0' }).expect(200, { events: [updated.body.event] });
+    });
+
+    it('accepts a complete edit and applies creation rules to the new values', async () => {
+      const created = await createEvent().expect(201);
+      const changes = {
+        ...concert, eventCode: ' talk-20 ', category: 'conference', name: 'Tech Talk',
+        startsAt: '2030-05-23T12:30:00+05:30', ticketPrice: 0.29,
+      };
+      const updated = await update(created.body.event.id, changes).expect(200);
+      expect(updated.body.event).toEqual({
+        ...changes, id: created.body.event.id, eventCode: 'TALK-20', startsAt: '2030-05-23T07:00:00.000Z',
+      });
+      await listEvents().expect(200, { events: [updated.body.event] });
+    });
+
+    it('rejects another event’s normalized code and preserves both records', async () => {
+      const first = await createEvent().expect(201);
+      const second = await createEvent({ eventCode: 'OTHER' }).expect(201);
+      const result = await update(second.body.event.id, { name: 'Changed', eventCode: ' pun-101 ' }).expect(409);
+      expect(result.body.error).toMatch(/event code.*already/i);
+      await listEvents().expect(200, { events: [first.body.event, second.body.event] });
+    });
+
+    it.each([
+      {}, { id: 8 }, { name: '  ' }, { category: null }, { ticketPrice: -1 },
+      { startsAt: '2030-02-30T10:00:00Z' }, { seatsAvailable: -2 },
+    ])('rejects invalid edits %j without changing the event', async changes => {
+      const original = await createEvent().expect(201);
+      const result = await update(original.body.event.id, changes).expect(400);
+      expect(result.body.error).toEqual(expect.any(String));
+      await listEvents().expect(200, { events: [original.body.event] });
+    });
+
+    it('distinguishes invalid IDs from missing events', async () => {
+      await update('1e0', { name: 'Edited' }).expect(400);
+      const missing = await update(999, { name: 'Edited' }).expect(404);
+      expect(missing.body.error).toMatch(/event not found/i);
+    });
+  });
+
   describe('GET /api/events/search', () => {
     it('requires authentication even when filters are supplied', async () => {
       await request(app).get('/api/events/search?venue=Pune').expect(401);
