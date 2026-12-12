@@ -11,6 +11,7 @@ const eventFields = `
 `;
 
 const SQLITE_CONSTRAINT_UNIQUE = 2067;
+const SQLITE_BUSY = 5;
 const editableFields = ['name', 'venue', 'category', 'startsAt', 'ticketPrice', 'eventCode', 'seatsAvailable'];
 
 const requireEventId: RequestHandler = (request, response, next) => {
@@ -104,10 +105,10 @@ export function createEventsRouter(db: DatabaseSync) {
   router.post('/:id/book', requireEventId, (request, response) => {
     try {
       const result = bookTickets(db, response.locals.user.id, response.locals.eventId, request.body?.tickets);
-      if (result.error) return response.status(result.status).json({ error: result.error });
-      response.status(201).json({ booking: result.booking, seatsAvailable: result.seatsAvailable });
+      const { status, ...body } = result;
+      response.status(status).json(body);
     } catch (error) {
-      if (error instanceof Error && 'errcode' in error && error.errcode === 5) {
+      if (error instanceof Error && 'errcode' in error && error.errcode === SQLITE_BUSY) {
         return response.status(503).json({ error: 'The booking system is busy. Please try again.' });
       }
       response.status(500).json({ error: 'Could not save the booking.' });

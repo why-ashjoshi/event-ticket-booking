@@ -1,6 +1,6 @@
 # Event Ticket Booking System
 
-An Incubyte TDD assessment for a full-stack event booking application. The Express API supports registration, JWT login, admin event management, listings and search using file-backed SQLite. Vitest and Supertest exercise the API and its access controls.
+An Incubyte TDD assessment for a full-stack event booking application. The Express API supports registration, JWT login, admin event management, listings, search and ticket booking using file-backed SQLite. Vitest and Supertest exercise the API and its access controls.
 
 ## Run the backend
 
@@ -100,13 +100,12 @@ All supplied filters must match. Either end of a range can be omitted. An empty 
 
 ## Manage an event as an admin
 
-Use the ID returned by the creation example. These commands edit the sample event's venue and add 10 seats. The final command deletes that sample event.
+Use the ID returned by the creation example. These commands edit the sample event's venue and add 10 seats.
 
 ```powershell
 $eventUrl = "http://localhost:3000/api/events/$($created.event.id)"
 Invoke-RestMethod -Method Put -Uri $eventUrl -Headers $headers -ContentType 'application/json' -Body '{"venue":"Pune Concert Hall"}'
 Invoke-RestMethod -Method Post -Uri "$eventUrl/add-seats" -Headers $headers -ContentType 'application/json' -Body '{"seats":10}'
-Invoke-RestMethod -Method Delete -Uri $eventUrl -Headers $headers
 ```
 
 | Endpoint | Result |
@@ -116,6 +115,22 @@ Invoke-RestMethod -Method Delete -Uri $eventUrl -Headers $headers
 | `DELETE /api/events/:id` | Returns 204 on deletion. A booking reference that prevents deletion returns 409. Deleted IDs are retired so a retried request cannot delete a replacement event. |
 
 All three operations require admin access. Invalid IDs and invalid input return 400, missing authentication returns 401, ordinary accounts receive 403, and missing events return 404.
+
+## Book tickets
+
+Any signed-in account can use `POST /api/events/:id/book`. Continue with the event above, which now has 60 seats. This request books two tickets at ₹499.95 each, leaving 58 seats and a confirmed total of ₹999.90.
+
+```powershell
+$purchase = Invoke-RestMethod -Method Post -Uri "$eventUrl/book" -Headers $headers -ContentType 'application/json' -Body '{"tickets":2}'
+$purchase.booking
+$purchase.seatsAvailable
+```
+
+The API returns 201 with `booking` and `seatsAvailable`. The booking contains `id`, `userId`, `eventId`, `tickets`, `ticketPrice`, `totalPrice`, `bookedAt` in UTC and `status`. The authenticated account and the event's current price determine the buyer and amount. A later price edit preserves the original total.
+
+The API requires a positive whole number of tickets. Invalid quantities return 400. A missing event returns 404. If the event has started or too few seats remain, the API returns 409. SQLite checks capacity and start time, deducts seats and records the purchase in one transaction. If recording the purchase fails, the transaction restores the original seat count.
+
+To try deletion, use a separate event with no booking history. Running `Invoke-RestMethod -Method Delete -Uri $eventUrl -Headers $headers` against the booked event returns 409.
 
 ## Verify a change
 
@@ -142,6 +157,8 @@ Codex wrote the event creation, listing, database upgrade and admin setup tests 
 
 Codex wrote the search tests and implemented the filters using bound SQLite parameters. The tests cover literal text, time zone offsets, inclusive boundaries, combined filters and invalid ranges.
 
-Codex implemented the admin update, seat addition and deletion routes and wrote tests for conflicting edits, simultaneous increments and deletion retries. A failing test exposed SQLite ID reuse, which led to a migration that preserves existing events and retires deleted IDs. A two-server check exposed a lock conflict during seat additions. Codex reproduced it with a second SQLite connection and enabled write-ahead logging with a two-second lock timeout. The deletion test uses a temporary foreign key to simulate booking history until the booking schema is implemented.
+Codex implemented the admin update, seat addition and deletion routes and wrote tests for conflicting edits, simultaneous increments and deletion retries. A failing test exposed SQLite ID reuse, which led to a migration that preserves existing events and retires deleted IDs. A two-server check exposed a lock conflict during seat additions. Codex reproduced it with a second SQLite connection and enabled write-ahead logging with a two-second lock timeout.
+
+Codex wrote the booking tests, added the bookings schema and implemented the transaction that reserves seats and saves the purchase. It replaced the temporary deletion check with a real booking, simulated a failed insert to verify rollback, and ran two servers against the same SQLite file to check the last-seat race.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.

@@ -1,5 +1,14 @@
 import type { DatabaseSync } from 'node:sqlite';
 
+function allocationFailure(db: DatabaseSync, eventId: number, bookedAt: number) {
+  const existing = db.prepare('SELECT starts_at_ms FROM events WHERE id = ?').get(eventId);
+  if (!existing) return { status: 404, error: 'Event not found.' };
+  if (Number(existing.starts_at_ms) <= bookedAt) {
+    return { status: 409, error: 'This event has already started.' };
+  }
+  return { status: 409, error: 'Not enough seats are available.' };
+}
+
 export function bookTickets(db: DatabaseSync, userId: number, eventId: number, tickets: unknown) {
   if (typeof tickets !== 'number' || !Number.isSafeInteger(tickets) || tickets < 1) {
     return { status: 400, error: 'tickets must be a positive whole number.' };
@@ -15,14 +24,7 @@ export function bookTickets(db: DatabaseSync, userId: number, eventId: number, t
       RETURNING seats_available, price_paise
     `).get(tickets, eventId, bookedAt, tickets);
 
-    if (!event) {
-      const existing = db.prepare('SELECT starts_at_ms FROM events WHERE id = ?').get(eventId);
-      if (!existing) return { status: 404, error: 'Event not found.' };
-      if (Number(existing.starts_at_ms) <= bookedAt) {
-        return { status: 409, error: 'This event has already started.' };
-      }
-      return { status: 409, error: 'Not enough seats are available.' };
-    }
+    if (!event) return allocationFailure(db, eventId, bookedAt);
 
     const price = Number(event.price_paise);
     if (!Number.isSafeInteger(price * tickets)) {
