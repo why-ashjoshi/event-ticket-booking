@@ -1,6 +1,6 @@
 # Event Ticket Booking System
 
-An Incubyte TDD assessment for a full-stack event booking application. The Express API supports registration, JWT login, admin event creation and upcoming-event listings using file-backed SQLite. Vitest and Supertest exercise the API and its access controls.
+An Incubyte TDD assessment for a full-stack event booking application. The Express API supports registration, JWT login, admin event creation, listings and search using file-backed SQLite. Vitest and Supertest exercise the API and its access controls.
 
 ## Run the backend
 
@@ -80,6 +80,24 @@ Creation returns 201 with the saved `event` and its generated ID. The server tri
 
 All signed-in users can call `GET /api/events`. The `events` array includes free and sold-out events, ordered by start time and then ID. An event drops out of the list as soon as it starts. The API returns timestamps in UTC.
 
+## Search upcoming events
+
+Use `GET /api/events/search` with the bearer token from login. For example, after creating the sample event, run this in the same PowerShell window.
+
+```powershell
+$results = Invoke-RestMethod -Uri 'http://localhost:3000/api/events/search?name=acoustic&venue=Pune&category=concert&minPrice=400&maxPrice=500' -Headers $headers
+$results.events | Format-Table
+```
+
+| Query parameters | Matching rule |
+| --- | --- |
+| `name`, `venue` | Case-insensitive substring. Punctuation such as `%` and `_` is literal. |
+| `category` | Full category name, case-insensitive. |
+| `fromDate`, `toDate` | Inclusive event start times. A date like `2030-05-21` covers the whole UTC day. Use a timestamp like `2030-05-21T18:30:00%2B05:30` for a precise instant. Encode a positive offset's plus sign as `%2B`. |
+| `minPrice`, `maxPrice` | Inclusive ticket prices in rupees. Zero includes free events. Use at most two decimal places. |
+
+All supplied filters must match. Either end of a range can be omitted. An empty query returns the same upcoming events as the listing. No matches returns HTTP 200 with `{"events":[]}`. Blank, repeated or malformed filter values and reversed ranges return HTTP 400 with a field-specific error.
+
 ## Verify a change
 
 Run these commands from `backend`:
@@ -102,5 +120,7 @@ OpenAI Codex assisted with interpreting the brief, planning milestones, and sett
 Codex wrote the login and permission tests, implemented password verification and JWT handling with `jose`, and added the access checks for event and booking requests. Tests use temporary handlers to exercise protected routes independently of the event and booking features.
 
 Codex wrote the event creation, listing, database upgrade and admin setup tests and implemented those features. It checked duplicate event codes using concurrent requests and tested the upcoming-event cutoff with a controlled clock.
+
+Codex wrote the search tests and implemented the filters using bound SQLite parameters. The tests cover literal text, time zone offsets, inclusive boundaries, combined filters and invalid ranges.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.
