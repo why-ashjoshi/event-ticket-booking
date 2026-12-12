@@ -71,4 +71,42 @@ describe('User registration', () => {
       reopened.close();
     }
   });
+
+  it('rejects a duplicate email even when casing or outer spaces differ', async () => {
+    const db = openDatabase(filename);
+    try {
+      const app = createApp(db);
+      const password = 'ExamplePassword123!';
+      const first = await request(app).post('/api/auth/register')
+        .send({ email: 'user@example.com', password }).expect(201);
+      const duplicate = await request(app).post('/api/auth/register')
+        .send({ email: ' USER@Example.com ', password });
+
+      expect(duplicate.status).toBe(409);
+      expect(duplicate.body.error).toMatch(/already registered/i);
+      expect(db.prepare('SELECT id, email, role FROM users').all()).toEqual([first.body.user]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it.each([
+    ['a malformed email', { email: 'invalid', password: 'ExamplePassword123!' }],
+    ['a numeric email', { email: 42, password: 'ExamplePassword123!' }],
+    ['a blank password', { email: 'user@example.com', password: '   ' }],
+    ['a numeric password', { email: 'user@example.com', password: 12345678 }],
+    ['a missing password', { email: 'user@example.com' }],
+    ['a missing email', { password: 'ExamplePassword123!' }],
+    ['an admin role', { email: 'user@example.com', password: 'ExamplePassword123!', role: 'admin' }],
+  ] as const)('rejects %s without creating an account', async (_reason, payload) => {
+    const db = openDatabase(filename);
+    try {
+      const response = await request(createApp(db)).post('/api/auth/register').send(payload);
+      expect(response.status).toBe(400);
+      expect(response.body.error).toEqual(expect.any(String));
+      expect(db.prepare('SELECT id FROM users').all()).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
 });
