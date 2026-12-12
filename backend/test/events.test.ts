@@ -60,6 +60,45 @@ describe('Events', () => {
     return request(app).get('/api/events').set('Authorization', member);
   }
 
+  function search(query: Record<string, string | string[]> = {}) {
+    return request(app).get('/api/events/search').set('Authorization', member).query(query);
+  }
+
+  describe('GET /api/events/search', () => {
+    it('requires authentication even when filters are supplied', async () => {
+      await request(app).get('/api/events/search?venue=Pune').expect(401);
+    });
+
+    it('matches the upcoming list and its ordering when no filters are supplied', async () => {
+      await createEvent({ eventCode: 'LATER', startsAt: '2030-05-21T00:00:00Z' }).expect(201);
+      await createEvent({ seatsAvailable: 0 }).expect(201);
+      await createEvent({ eventCode: 'STARTED', startsAt: '2030-05-20T12:00:00Z' }).expect(201);
+      const list = await listEvents().expect(200);
+      await search().expect(200, list.body);
+      await search({ name: 'Acoustic' }).expect(200, list.body);
+    });
+
+    it('matches partial names and venues and whole categories without regard to case', async () => {
+      const first = await createEvent().expect(201);
+      const second = await createEvent({
+        eventCode: 'OTHER', name: 'Café Sessions', venue: 'Mumbai Hall', category: 'conference',
+      }).expect(201);
+      await search({ name: ' ouSTic ' }).expect(200, { events: [first.body.event] });
+      await search({ name: 'CAFÉ' }).expect(200, { events: [second.body.event] });
+      await search({ venue: 'bai H' }).expect(200, { events: [second.body.event] });
+      await search({ category: 'CONCERT' }).expect(200, { events: [first.body.event] });
+      await search({ category: 'con' }).expect(200, { events: [] });
+      await search({ name: 'Acoustic', venue: 'Mumbai' }).expect(200, { events: [] });
+    });
+
+    it('treats punctuation in search terms literally', async () => {
+      await createEvent().expect(201);
+      const special = await createEvent({ eventCode: 'PCT', name: "100%_Live at O'Brien's" }).expect(201);
+      await search({ name: "%_Live at O'Brien" }).expect(200, { events: [special.body.event] });
+      await search({ name: '%' }).expect(200, { events: [special.body.event] });
+    });
+  });
+
   it('stores every event field, generates the ID and survives a restart', async () => {
     const created = await createEvent().expect(201);
     expect(created.body).toEqual({
