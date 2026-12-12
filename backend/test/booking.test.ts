@@ -8,7 +8,7 @@ import { createApp } from '../src/app.js';
 import { openDatabase } from '../src/database.js';
 import { issueToken } from '../src/tokens.js';
 
-describe('POST /api/events/:id/book', () => {
+describe('Bookings', () => {
   const now = '2030-05-20T12:00:00.000Z';
   let directory: string;
   let filename: string;
@@ -61,6 +61,56 @@ describe('POST /api/events/:id/book', () => {
   function available(id: number) {
     return db.prepare('SELECT seats_available FROM events WHERE id = ?').get(id)?.seats_available;
   }
+
+  function history(bearer = member) {
+    return request(app).get('/api/bookings/me').set('Authorization', bearer);
+  }
+
+  describe('GET /api/bookings/me', () => {
+    it('requires authentication and returns an empty list for a new account', async () => {
+      await request(app).get('/api/bookings/me').expect(401);
+      await history().expect(200, { bookings: [] });
+    });
+
+    it('lists only the signed-in buyer’s bookings, newest first, even for tied timestamps', async () => {
+      const id = await createEvent();
+      const first = await book(id, 1).expect(201);
+      const other = await book(id, 1, otherMember).expect(201);
+      const last = await book(id, 1).expect(201);
+      const result = await history().query({ userId: 3 }).expect(200);
+      expect(result.headers['cache-control']).toBe('no-store');
+      expect(result.body.bookings).toMatchObject([last.body.booking, first.body.booking]);
+      const secondBuyer = await history(otherMember).expect(200);
+      expect(secondBuyer.body.bookings).toMatchObject([other.body.booking]);
+      await history(admin).expect(200, { bookings: [] });
+    });
+
+    it('shows current event details alongside the original purchase price', async () => {
+      const id = await createEvent();
+      const purchase = await book(id, 2).expect(201);
+      await request(app).put('/api/events/' + id).set('Authorization', admin)
+        .send({ venue: 'New Hall', ticketPrice: 800 }).expect(200);
+      await history().expect(200, { bookings: [{
+        ...purchase.body.booking,
+        event: {
+          eventCode: 'SHOW-1', name: 'Evening Show', venue: 'New Hall',
+          category: 'theatre', startsAt: '2030-05-20T14:00:00.000Z',
+        },
+        canCancel: true,
+      }] });
+    });
+
+    it('keeps past events visible and ends cancellation eligibility at the start', async () => {
+      const id = await createEvent({ startsAt: '2030-05-20T12:00:00.001Z' });
+      const purchase = await book(id, 1).expect(201);
+      expect((await history().expect(200)).body.bookings[0].canCancel).toBe(true);
+      vi.setSystemTime(new Date('2030-05-20T12:00:00.001Z'));
+      const started = await history().expect(200);
+      expect(started.body.bookings).toMatchObject([{ ...purchase.body.booking, canCancel: false }]);
+      vi.setSystemTime(new Date('2030-05-20T12:10:00Z'));
+      expect((await history().expect(200)).body.bookings).toEqual(started.body.bookings);
+    });
+  });
 
   it('confirms the authenticated buyer at the stored price and persists the result', async () => {
     const id = await createEvent();
