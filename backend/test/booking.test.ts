@@ -115,4 +115,67 @@ describe('POST /api/events/:id/book', () => {
     expect(available(id)).toBe(3);
     expect(db.prepare('SELECT id FROM bookings').all()).toEqual([]);
   });
+
+  it.each([undefined, null, '2', true, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+    'rejects an invalid quantity (%j) without changing availability', async tickets => {
+      const id = await createEvent();
+      const response = await book(id, tickets).expect(400);
+      expect(response.body.error).toMatch(/tickets/i);
+      expect(available(id)).toBe(3);
+      expect(db.prepare('SELECT id FROM bookings').all()).toEqual([]);
+    },
+  );
+
+  it('leaves the original booking and remaining seat untouched after an excessive request', async () => {
+    const id = await createEvent();
+    const first = await book(id, 2).expect(201);
+    const rejected = await book(id, 2, otherMember).expect(409);
+    expect(rejected.body.error).toMatch(/seats/i);
+    expect(available(id)).toBe(1);
+    expect(db.prepare('SELECT id FROM bookings').all()).toEqual([{ id: first.body.booking.id }]);
+  });
+
+  it.each([now, '2030-05-20T11:59:59.999Z'])('rejects a started event (%s)', async startsAt => {
+    const id = await createEvent({ startsAt });
+    const result = await book(id, 1).expect(409);
+    expect(result.body.error).toMatch(/started/i);
+    expect(available(id)).toBe(3);
+    expect(db.prepare('SELECT id FROM bookings').all()).toEqual([]);
+  });
+
+  it('rejects a total that would lose integer precision', async () => {
+    const id = await createEvent({ ticketPrice: 50000000000000 });
+    const result = await book(id, 2).expect(400);
+    expect(result.body.error).toMatch(/total/i);
+    expect(available(id)).toBe(3);
+    expect(db.prepare('SELECT id FROM bookings').all()).toEqual([]);
+  });
+
+  it('confirms just one buyer when two users request the last seat', async () => {
+    const id = await createEvent({ seatsAvailable: 1 });
+    const responses = await Promise.all([book(id, 1), book(id, 1, otherMember)]);
+    expect(responses.map(result => result.status).sort()).toEqual([201, 409]);
+    const winner = responses.findIndex(result => result.status === 201);
+    expect(responses[winner].body.booking.userId).toBe(winner === 0 ? 2 : 3);
+    expect(responses[1 - winner].body.error).toMatch(/seats/i);
+    expect(available(id)).toBe(0);
+    expect(db.prepare('SELECT user_id, tickets, status FROM bookings').all()).toEqual([
+      { user_id: responses[winner].body.booking.userId, tickets: 1, status: 'confirmed' },
+    ]);
+  });
+
+  it('rolls back the seat change if recording the booking fails and permits a retry', async () => {
+    const id = await createEvent();
+    db.exec(`
+      CREATE TEMP TRIGGER reject_insert BEFORE INSERT ON bookings
+      BEGIN SELECT RAISE(ABORT, 'simulated failure'); END;
+    `);
+    const failed = await book(id, 2).expect(500);
+    expect(failed.body.error).toMatch(/booking/i);
+    expect(available(id)).toBe(3);
+    expect(db.prepare('SELECT id FROM bookings').all()).toEqual([]);
+    db.exec('DROP TRIGGER reject_insert');
+    await book(id, 2).expect(201);
+    expect(available(id)).toBe(1);
+  });
 });
