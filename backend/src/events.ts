@@ -30,7 +30,10 @@ export function createEventsRouter(db: DatabaseSync) {
   const remove = db.prepare('DELETE FROM events WHERE id = ?');
   const addSeats = db.prepare(`
     UPDATE events SET seats_available = seats_available + ?
-    WHERE id = ? AND seats_available <= ?
+    WHERE id = ? AND seats_available <= ? - (
+      SELECT COALESCE(SUM(tickets), 0) FROM bookings
+      WHERE event_id = events.id AND status = 'confirmed'
+    )
     RETURNING ${eventFields}
   `);
   const update = db.prepare(`
