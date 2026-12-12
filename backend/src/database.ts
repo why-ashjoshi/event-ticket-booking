@@ -6,6 +6,8 @@ export function openDatabase(filename = process.env.DATABASE_PATH ?? 'data/event
   mkdirSync(dirname(filename), { recursive: true });
   const db = new DatabaseSync(filename, { enableForeignKeyConstraints: true });
   try {
+    // SQLite's built-in lower() only handles ASCII.
+    db.function('lowercase', { deterministic: true }, value => String(value).toLowerCase());
     db.exec('BEGIN IMMEDIATE');
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
     if (version === 0) {

@@ -60,7 +60,12 @@ export function createEventsRouter(db: DatabaseSync) {
     RETURNING ${eventFields}
   `);
   const upcoming = db.prepare(`
-    SELECT ${eventFields} FROM events WHERE starts_at_ms > ? ORDER BY starts_at_ms, id
+    SELECT ${eventFields} FROM events
+    WHERE starts_at_ms > :now
+      AND (:name IS NULL OR instr(lowercase(name), :name) > 0)
+      AND (:venue IS NULL OR instr(lowercase(venue), :venue) > 0)
+      AND (:category IS NULL OR lowercase(category) = :category)
+    ORDER BY starts_at_ms, id
   `);
 
   router.post('/', requireAdmin, (request, response) => {
@@ -76,8 +81,23 @@ export function createEventsRouter(db: DatabaseSync) {
     response.status(201).json({ event });
   });
 
+  const noFilters = { name: null, venue: null, category: null };
   router.get('/', (_request, response) => {
-    response.json({ events: upcoming.all(Date.now()) });
+    response.json({ events: upcoming.all({ now: Date.now(), ...noFilters }) });
+  });
+
+  router.get('/search', (request, response) => {
+    const filters: Record<string, string | null> = { ...noFilters };
+    const query = request.query;
+    for (const field of Object.keys(filters)) {
+      const value = query[field];
+      if (value === undefined) continue;
+      if (typeof value !== 'string' || !value.trim()) {
+        return response.status(400).json({ error: `Provide a single non-empty ${field}.` });
+      }
+      filters[field] = value.trim().toLowerCase();
+    }
+    response.json({ events: upcoming.all({ now: Date.now(), ...filters }) });
   });
 
   return router;
