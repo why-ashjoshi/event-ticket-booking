@@ -1,6 +1,6 @@
 # Event Ticket Booking System
 
-An Incubyte TDD assessment for a full-stack event booking application. The Express API supports registration and JWT login using file-backed SQLite. Vitest and Supertest exercise the API and its access controls.
+An Incubyte TDD assessment for a full-stack event booking application. The Express API supports registration, JWT login, admin event creation and upcoming-event listings using file-backed SQLite. Vitest and Supertest exercise the API and its access controls.
 
 ## Run the backend
 
@@ -38,7 +38,7 @@ $headers = @{ Authorization = "Bearer $($session.token)" }
 
 Login returns HTTP 200 with `user` and a signed `token` valid for one hour. Invalid input returns 400. An unknown email and an incorrect password both return 401 with the same message.
 
-Requests under `/api/events` and `/api/bookings` require an `Authorization: Bearer <token>` header. Use `-Headers $headers` with PowerShell requests. The API checks the token and loads the account's current role from SQLite. Missing or invalid tokens return 401. Event creation, editing, deletion and adding seats require an admin and return 403 for ordinary users. The business handlers for events and bookings are still pending.
+Requests under `/api/events` and `/api/bookings` require an `Authorization: Bearer <token>` header. Use `-Headers $headers` with PowerShell requests. The API checks the token and loads the account's current role from SQLite. Missing or invalid tokens return 401. Event creation requires an admin and returns 403 for ordinary users.
 
 ### Signing key
 
@@ -50,6 +50,35 @@ npm.cmd run dev
 ```
 
 With `NODE_ENV=production`, the server requires a configured secret of at least 32 bytes. Supply a persistent random value through the hosting platform's secret settings.
+
+## Create and list events
+
+From `backend` in the PowerShell window where you logged in, promote the registered demo account. If you set `DATABASE_PATH`, use the same file as the server. The change takes effect on the next request, including for existing tokens.
+
+```powershell
+npm.cmd run admin:promote -- demo@example.com
+```
+
+Use `POST /api/events` to create an event. This example schedules it for tomorrow and generates a fresh event code each time.
+
+```powershell
+$event = @{
+  eventCode = 'PUN-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+  name = 'Acoustic Evening'
+  venue = 'Pune Amphitheatre'
+  category = 'concert'
+  startsAt = [DateTime]::UtcNow.AddDays(1).ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
+  ticketPrice = 499.95
+  seatsAvailable = 50
+} | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri 'http://localhost:3000/api/events' -Headers $headers -ContentType 'application/json' -Body $event
+$listing = Invoke-RestMethod -Uri 'http://localhost:3000/api/events' -Headers $headers
+$listing.events | Format-Table
+```
+
+Creation returns 201 with the saved `event` and its generated ID. The server trims and uppercases event codes. Reusing a code returns 409. Invalid fields return 400. Send a timestamp with a UTC offset or `Z`, a non-negative ticket price in rupees with up to two decimal places, and a non-negative whole number of available seats. SQLite stores prices in paise and start times in Unix milliseconds.
+
+All signed-in users can call `GET /api/events`. The `events` array includes free and sold-out events, ordered by start time and then ID. An event drops out of the list as soon as it starts. The API returns timestamps in UTC.
 
 ## Verify a change
 
@@ -71,5 +100,7 @@ The setup tests exercise HTTP requests against the Express app and verify persis
 OpenAI Codex assisted with interpreting the brief, planning milestones, and setting up the backend, database connection, tooling, and infrastructure tests. Codex wrote the registration tests and implemented the users table, registration endpoint, input validation and salted scrypt password hashing. The first registration test failed with HTTP 404 before the route existed. Further tests covered persistent storage, duplicate emails and attempts to assign a role at registration.
 
 Codex wrote the login and permission tests, implemented password verification and JWT handling with `jose`, and added the access checks for event and booking requests. Tests use temporary handlers to exercise protected routes independently of the event and booking features.
+
+Codex wrote the event creation, listing, database upgrade and admin setup tests and implemented those features. It checked duplicate event codes using concurrent requests and tested the upcoming-event cutoff with a controlled clock.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.

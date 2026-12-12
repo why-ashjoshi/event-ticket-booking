@@ -4,14 +4,45 @@ import { requireAdmin } from './authentication.js';
 
 function parseStart(value: unknown): number | undefined {
   if (typeof value !== 'string') return;
-  const match = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.exec(value);
+  const match = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.exec(value);
   if (!match) return;
 
   // Date.parse can roll a date such as February 30 into the next month.
   const day = new Date(match[1]);
   if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== match[1]) return;
-  const timestamp = Date.parse(value);
-  if (Number.isFinite(timestamp)) return timestamp;
+  const start = new Date(value);
+  const year = start.getUTCFullYear();
+  if (year >= 0 && year <= 9999) return start.getTime();
+}
+
+function validateEvent(body: Record<string, unknown>) {
+  const { eventCode, name, venue, category, ticketPrice, seatsAvailable } = body;
+  const text = { eventCode, name, venue, category };
+  for (const [field, value] of Object.entries(text)) {
+    if (typeof value !== 'string' || !value.trim()) {
+      return { error: `${field} must be a non-empty string.` };
+    }
+  }
+  const startsAt = parseStart(body.startsAt);
+  if (startsAt === undefined) {
+    return { error: 'startsAt must be an ISO date and time with a time zone.' };
+  }
+
+  // Check the round trip so fractions of a paise cannot be silently rounded.
+  const paise = typeof ticketPrice === 'number' ? Math.round(ticketPrice * 100) : NaN;
+  if (!Number.isSafeInteger(paise) || paise < 0 || paise / 100 !== ticketPrice) {
+    return { error: 'ticketPrice must be non-negative with up to two decimal places.' };
+  }
+  if (typeof seatsAvailable !== 'number' || !Number.isSafeInteger(seatsAvailable) || seatsAvailable < 0) {
+    return { error: 'seatsAvailable must be a non-negative integer.' };
+  }
+  return {
+    eventCode: String(eventCode).trim().toUpperCase(),
+    name: String(name).trim(),
+    venue: String(venue).trim(),
+    category: String(category).trim(),
+    startsAt, paise, seatsAvailable,
+  };
 }
 
 const eventFields = `
@@ -33,28 +64,11 @@ export function createEventsRouter(db: DatabaseSync) {
   `);
 
   router.post('/', requireAdmin, (request, response) => {
-    const body = request.body ?? {};
-    for (const field of ['eventCode', 'name', 'venue', 'category']) {
-      if (typeof body[field] !== 'string' || !body[field].trim()) {
-        return response.status(400).json({ error: `${field} must be a non-empty string.` });
-      }
-    }
-    const startsAt = parseStart(body.startsAt);
-    if (startsAt === undefined) {
-      return response.status(400).json({ error: 'startsAt must be an ISO date and time with a time zone.' });
-    }
-    const price = body.ticketPrice;
-    const paise = typeof price === 'number' ? Math.round(price * 100) : NaN;
-    if (!Number.isSafeInteger(paise) || paise < 0 || paise / 100 !== price) {
-      return response.status(400).json({ error: 'ticketPrice must be non-negative with up to two decimal places.' });
-    }
-    if (!Number.isSafeInteger(body.seatsAvailable) || body.seatsAvailable < 0) {
-      return response.status(400).json({ error: 'seatsAvailable must be a non-negative integer.' });
-    }
-
+    const input = validateEvent(request.body ?? {});
+    if (input.error !== undefined) return response.status(400).json(input);
     const event = insert.get(
-      body.eventCode.trim().toUpperCase(), body.name.trim(), body.venue.trim(),
-      body.category.trim(), startsAt, paise, body.seatsAvailable,
+      input.eventCode, input.name, input.venue, input.category,
+      input.startsAt, input.paise, input.seatsAvailable,
     );
     if (!event) {
       return response.status(409).json({ error: 'This event code already exists.' });
