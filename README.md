@@ -1,6 +1,6 @@
 # Event Ticket Booking System
 
-An Incubyte TDD assessment for a full-stack event booking application. The Express API supports registration, JWT login, admin event creation, listings and search using file-backed SQLite. Vitest and Supertest exercise the API and its access controls.
+An Incubyte TDD assessment for a full-stack event booking application. The Express API supports registration, JWT login, admin event management, listings and search using file-backed SQLite. Vitest and Supertest exercise the API and its access controls.
 
 ## Run the backend
 
@@ -71,7 +71,7 @@ $event = @{
   ticketPrice = 499.95
   seatsAvailable = 50
 } | ConvertTo-Json
-Invoke-RestMethod -Method Post -Uri 'http://localhost:3000/api/events' -Headers $headers -ContentType 'application/json' -Body $event
+$created = Invoke-RestMethod -Method Post -Uri 'http://localhost:3000/api/events' -Headers $headers -ContentType 'application/json' -Body $event
 $listing = Invoke-RestMethod -Uri 'http://localhost:3000/api/events' -Headers $headers
 $listing.events | Format-Table
 ```
@@ -98,6 +98,25 @@ $results.events | Format-Table
 
 All supplied filters must match. Either end of a range can be omitted. An empty query returns the same upcoming events as the listing. No matches returns HTTP 200 with `{"events":[]}`. Blank, repeated or malformed filter values and reversed ranges return HTTP 400 with a field-specific error.
 
+## Manage an event as an admin
+
+Use the ID returned by the creation example. These commands edit the sample event's venue and add 10 seats. The final command deletes that sample event.
+
+```powershell
+$eventUrl = "http://localhost:3000/api/events/$($created.event.id)"
+Invoke-RestMethod -Method Put -Uri $eventUrl -Headers $headers -ContentType 'application/json' -Body '{"venue":"Pune Concert Hall"}'
+Invoke-RestMethod -Method Post -Uri "$eventUrl/add-seats" -Headers $headers -ContentType 'application/json' -Body '{"seats":10}'
+Invoke-RestMethod -Method Delete -Uri $eventUrl -Headers $headers
+```
+
+| Endpoint | Result |
+| --- | --- |
+| `PUT /api/events/:id` | Accepts a complete edit or just the changed details. Omitted fields retain their values. A duplicate event code or a seat count that differs from current availability returns 409. |
+| `POST /api/events/:id/add-seats` | Adds a positive whole number of seats in a single database operation. Both this endpoint and PUT return 200 with the updated `event`. |
+| `DELETE /api/events/:id` | Returns 204 on deletion. A booking reference that prevents deletion returns 409. Deleted IDs are retired so a retried request cannot delete a replacement event. |
+
+All three operations require admin access. Invalid IDs and invalid input return 400, missing authentication returns 401, ordinary accounts receive 403, and missing events return 404.
+
 ## Verify a change
 
 Run these commands from `backend`:
@@ -122,5 +141,7 @@ Codex wrote the login and permission tests, implemented password verification an
 Codex wrote the event creation, listing, database upgrade and admin setup tests and implemented those features. It checked duplicate event codes using concurrent requests and tested the upcoming-event cutoff with a controlled clock.
 
 Codex wrote the search tests and implemented the filters using bound SQLite parameters. The tests cover literal text, time zone offsets, inclusive boundaries, combined filters and invalid ranges.
+
+Codex implemented the admin update, seat addition and deletion routes and wrote tests for conflicting edits, simultaneous increments and deletion retries. A failing test exposed SQLite ID reuse, which led to a migration that preserves existing events and retires deleted IDs. The deletion test uses a temporary foreign key to simulate booking history until the booking schema is implemented.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.

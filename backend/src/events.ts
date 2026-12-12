@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import { requireAdmin } from './authentication.js';
 import { noFilters, parseFilters, validateEvent } from './event-input.js';
 
@@ -9,10 +9,18 @@ const eventFields = `
   price_paise / 100.0 AS ticketPrice, seats_available AS seatsAvailable
 `;
 
-function parseEventId(value: string): number | undefined {
+const SQLITE_CONSTRAINT_UNIQUE = 2067;
+const editableFields = ['name', 'venue', 'category', 'startsAt', 'ticketPrice', 'eventCode', 'seatsAvailable'];
+
+const requireEventId: RequestHandler = (request, response, next) => {
+  const value = request.params.id;
   const id = Number(value);
-  if (Number.isSafeInteger(id) && id > 0 && String(id) === value) return id;
-}
+  if (!Number.isSafeInteger(id) || id <= 0 || String(id) !== value) {
+    return response.status(400).json({ error: 'Invalid event ID.' });
+  }
+  response.locals.eventId = id;
+  next();
+};
 
 export function createEventsRouter(db: DatabaseSync) {
   const router = Router();
@@ -61,12 +69,10 @@ export function createEventsRouter(db: DatabaseSync) {
     response.status(201).json({ event });
   });
 
-  router.put('/:id', requireAdmin, (request, response) => {
-    const id = parseEventId(request.params.id);
-    if (!id) return response.status(400).json({ error: 'Invalid event ID.' });
+  router.put('/:id', requireAdmin, requireEventId, (request, response) => {
+    const id = response.locals.eventId;
     const changes = request.body ?? {};
-    const fields = ['name', 'venue', 'category', 'startsAt', 'ticketPrice', 'eventCode', 'seatsAvailable'];
-    if (!fields.some(field => Object.hasOwn(changes, field))) {
+    if (!editableFields.some(field => Object.hasOwn(changes, field))) {
       return response.status(400).json({ error: 'Supply at least one event field.' });
     }
 
@@ -85,7 +91,7 @@ export function createEventsRouter(db: DatabaseSync) {
       db.exec('COMMIT');
       response.json({ event });
     } catch (error) {
-      if (error instanceof Error && 'errcode' in error && error.errcode === 2067) {
+      if (error instanceof Error && 'errcode' in error && error.errcode === SQLITE_CONSTRAINT_UNIQUE) {
         return response.status(409).json({ error: 'This event code already exists.' });
       }
       throw error;
@@ -94,9 +100,8 @@ export function createEventsRouter(db: DatabaseSync) {
     }
   });
 
-  router.post('/:id/add-seats', requireAdmin, (request, response) => {
-    const id = parseEventId(request.params.id);
-    if (!id) return response.status(400).json({ error: 'Invalid event ID.' });
+  router.post('/:id/add-seats', requireAdmin, requireEventId, (request, response) => {
+    const id = response.locals.eventId;
     const seats = request.body?.seats;
     if (!Number.isSafeInteger(seats) || seats < 1) {
       return response.status(400).json({ error: 'seats must be a positive whole number.' });
@@ -108,11 +113,9 @@ export function createEventsRouter(db: DatabaseSync) {
     response.status(400).json({ error: 'The resulting number of seats is too large.' });
   });
 
-  router.delete('/:id', requireAdmin, (request, response) => {
-    const id = parseEventId(request.params.id);
-    if (!id) return response.status(400).json({ error: 'Invalid event ID.' });
+  router.delete('/:id', requireAdmin, requireEventId, (_request, response) => {
     try {
-      const { changes } = remove.run(id);
+      const { changes } = remove.run(response.locals.eventId);
       if (!changes) return response.status(404).json({ error: 'Event not found.' });
       response.status(204).end();
     } catch (error) {
