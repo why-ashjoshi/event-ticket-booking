@@ -9,8 +9,20 @@ const eventFields = `
   price_paise / 100.0 AS ticketPrice, seats_available AS seatsAvailable
 `;
 
+function parseEventId(value: string): number | undefined {
+  const id = Number(value);
+  if (Number.isSafeInteger(id) && id > 0 && String(id) === value) return id;
+}
+
 export function createEventsRouter(db: DatabaseSync) {
   const router = Router();
+  const findEvent = db.prepare(`SELECT ${eventFields} FROM events WHERE id = ?`);
+  const update = db.prepare(`
+    UPDATE events SET event_code = ?, name = ?, venue = ?, category = ?,
+      starts_at_ms = ?, price_paise = ?
+    WHERE id = ?
+    RETURNING ${eventFields}
+  `);
   const insert = db.prepare(`
     INSERT INTO events (event_code, name, venue, category, starts_at_ms, price_paise, seats_available)
     VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -41,6 +53,39 @@ export function createEventsRouter(db: DatabaseSync) {
       return response.status(409).json({ error: 'This event code already exists.' });
     }
     response.status(201).json({ event });
+  });
+
+  router.put('/:id', requireAdmin, (request, response) => {
+    const id = parseEventId(request.params.id);
+    if (!id) return response.status(400).json({ error: 'Invalid event ID.' });
+    const changes = request.body ?? {};
+    const fields = ['name', 'venue', 'category', 'startsAt', 'ticketPrice', 'eventCode', 'seatsAvailable'];
+    if (!fields.some(field => Object.hasOwn(changes, field))) {
+      return response.status(400).json({ error: 'Supply at least one event field.' });
+    }
+
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const current = findEvent.get(id);
+      if (!current) return response.status(404).json({ error: 'Event not found.' });
+      const input = validateEvent({ ...current, ...changes });
+      if (input.error !== undefined) return response.status(400).json(input);
+      if (input.seatsAvailable !== current.seatsAvailable) {
+        return response.status(409).json({ error: 'Seat count differs. Refresh the event and use add-seats to increase availability.' });
+      }
+      const event = update.get(
+        input.eventCode, input.name, input.venue, input.category, input.startsAt, input.paise, id,
+      );
+      db.exec('COMMIT');
+      response.json({ event });
+    } catch (error) {
+      if (error instanceof Error && 'errcode' in error && error.errcode === 2067) {
+        return response.status(409).json({ error: 'This event code already exists.' });
+      }
+      throw error;
+    } finally {
+      if (db.isTransaction) db.exec('ROLLBACK');
+    }
   });
 
   router.get('/', (_request, response) => {

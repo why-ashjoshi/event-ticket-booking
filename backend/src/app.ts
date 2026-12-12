@@ -19,7 +19,6 @@ export function createApp(db: DatabaseSync) {
   app.use(['/api/events', '/api/bookings'], requireUser(db, signingKey));
   app.use('/api/events', createEventsRouter(db));
   app.post('/api/events/:id/add-seats', requireAdmin);
-  app.put('/api/events/:id', requireAdmin);
   app.delete('/api/events/:id', requireAdmin);
 
   return app;
