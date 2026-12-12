@@ -17,6 +17,7 @@ function parseEventId(value: string): number | undefined {
 export function createEventsRouter(db: DatabaseSync) {
   const router = Router();
   const findEvent = db.prepare(`SELECT ${eventFields} FROM events WHERE id = ?`);
+  const remove = db.prepare('DELETE FROM events WHERE id = ?');
   const addSeats = db.prepare(`
     UPDATE events SET seats_available = seats_available + ?
     WHERE id = ? AND seats_available <= ?
@@ -105,6 +106,21 @@ export function createEventsRouter(db: DatabaseSync) {
     if (event) return response.json({ event });
     if (!findEvent.get(id)) return response.status(404).json({ error: 'Event not found.' });
     response.status(400).json({ error: 'The resulting number of seats is too large.' });
+  });
+
+  router.delete('/:id', requireAdmin, (request, response) => {
+    const id = parseEventId(request.params.id);
+    if (!id) return response.status(400).json({ error: 'Invalid event ID.' });
+    try {
+      const { changes } = remove.run(id);
+      if (!changes) return response.status(404).json({ error: 'Event not found.' });
+      response.status(204).end();
+    } catch (error) {
+      if (error instanceof Error && error.message === 'FOREIGN KEY constraint failed') {
+        return response.status(409).json({ error: 'Events with booking history cannot be deleted.' });
+      }
+      throw error;
+    }
   });
 
   router.get('/', (_request, response) => {

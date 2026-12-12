@@ -20,10 +20,12 @@ export function openDatabase(filename = process.env.DATABASE_PATH ?? 'data/event
         ) STRICT;
       `);
     }
-    if (version < 2) {
+    if (version < 3) {
+      // Retire deleted IDs so a repeated request cannot target a replacement event.
+      if (version === 2) db.exec('ALTER TABLE events RENAME TO events_v2');
       db.exec(`
         CREATE TABLE events (
-          id INTEGER PRIMARY KEY,
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
           event_code TEXT NOT NULL UNIQUE,
           name TEXT NOT NULL,
           venue TEXT NOT NULL,
@@ -32,8 +34,17 @@ export function openDatabase(filename = process.env.DATABASE_PATH ?? 'data/event
           price_paise INTEGER NOT NULL CHECK (price_paise >= 0),
           seats_available INTEGER NOT NULL CHECK (seats_available >= 0)
         ) STRICT;
+      `);
+      if (version === 2) {
+        db.exec(`
+          INSERT INTO events (id, event_code, name, venue, category, starts_at_ms, price_paise, seats_available)
+          SELECT id, event_code, name, venue, category, starts_at_ms, price_paise, seats_available FROM events_v2;
+          DROP TABLE events_v2;
+        `);
+      }
+      db.exec(`
         CREATE INDEX events_by_start ON events(starts_at_ms);
-        PRAGMA user_version = 2;
+        PRAGMA user_version = 3;
       `);
     }
     db.exec('COMMIT');
