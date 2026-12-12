@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import express from 'express';
 import { createAuthRouter } from './auth.js';
+import { loadSigningKey } from './tokens.js';
 
 export function createApp(db: DatabaseSync) {
   const app = express();
@@ -11,7 +12,8 @@ export function createApp(db: DatabaseSync) {
     response.json({ status: 'ok' });
   });
 
-  app.use('/api/auth', createAuthRouter(db));
+  const signingKey = loadSigningKey();
+  app.use('/api/auth', createAuthRouter(db, signingKey));
 
   return app;
 }
