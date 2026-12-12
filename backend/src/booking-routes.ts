@@ -1,6 +1,16 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { Router } from 'express';
+import { Router, type ErrorRequestHandler, type Request, type Response } from 'express';
 import { cancelBooking, listBookings } from './bookings.js';
+
+const SQLITE_BUSY = 5;
+
+export const bookingWriteError: ErrorRequestHandler = (error, _request, response, next) => {
+  if (response.headersSent) return next(error);
+  if (error?.errcode === SQLITE_BUSY) {
+    return response.status(503).json({ error: 'The booking system is busy. Please try again.' });
+  }
+  response.status(500).json({ error: 'Could not save the booking.' });
+};
 
 export function createBookingsRouter(db: DatabaseSync) {
   const router = Router();
@@ -10,21 +20,14 @@ export function createBookingsRouter(db: DatabaseSync) {
     response.set('Cache-Control', 'no-store').json({ bookings });
   });
 
-  router.post('/:id/cancel', (request, response) => {
+  router.post('/:id/cancel', (request: Request, response: Response) => {
     const id = Number(request.params.id);
     if (!Number.isSafeInteger(id) || id <= 0 || String(id) !== request.params.id) {
       return response.status(400).json({ error: 'Invalid booking ID.' });
     }
-    try {
-      const { status, ...body } = cancelBooking(db, response.locals.user.id, id);
-      response.status(status).json(body);
-    } catch (error) {
-      if (error instanceof Error && 'errcode' in error && error.errcode === 5) {
-        return response.status(503).json({ error: 'The booking system is busy. Please try again.' });
-      }
-      response.status(500).json({ error: 'Could not cancel the booking.' });
-    }
-  });
+    const { status, ...body } = cancelBooking(db, response.locals.user.id, id);
+    response.status(status).json(body);
+  }, bookingWriteError);
 
   return router;
 }

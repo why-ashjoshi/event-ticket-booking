@@ -1,6 +1,6 @@
 # Event Ticket Booking System
 
-An Incubyte TDD assessment for a full-stack event booking application. The Express API supports registration, JWT login, admin event management, listings, search and ticket booking using file-backed SQLite. Vitest and Supertest exercise the API and its access controls.
+An Incubyte TDD assessment for a full-stack event booking application. The Express API supports registration, JWT login, admin event management, search, ticket purchases, booking history and cancellation using file-backed SQLite. Vitest and Supertest exercise the API and its access controls.
 
 ## Run the backend
 
@@ -132,6 +132,31 @@ The API requires a positive whole number of tickets. Invalid quantities return 4
 
 To try deletion, use a separate event with no booking history. Running `Invoke-RestMethod -Method Delete -Uri $eventUrl -Headers $headers` against the booked event returns 409.
 
+## View and cancel your bookings
+
+Use the same account and purchase from the example above. The cancellation URL takes the booking ID. Use the event ID only when booking tickets.
+
+```powershell
+$bookingsUrl = 'http://localhost:3000/api/bookings'
+$history = Invoke-RestMethod -Uri "$bookingsUrl/me" -Headers $headers
+$history.bookings | Format-Table id, eventId, tickets, totalPrice, status, canCancel
+$result = Invoke-RestMethod -Method Post -Uri "$bookingsUrl/$($purchase.booking.id)/cancel" -Headers $headers
+$result.booking
+$result.seatsAvailable
+```
+
+`GET /api/bookings/me` returns the signed-in user's bookings, newest first. Each entry includes the price paid, current event details in `event`, and a boolean `canCancel`. Past and cancelled bookings stay visible. An account with no purchases gets an empty `bookings` array.
+
+`POST /api/bookings/:id/cancel` marks the booking as `cancelled` and returns its tickets to the event in one transaction. In this example, availability rises from 58 to 60. The server checks the current start time on every cancellation. Only the original buyer can cancel, even if another account has admin access.
+
+| HTTP status | Cancellation result |
+| --- | --- |
+| 200 | The response includes the updated `booking` and `seatsAvailable`. |
+| 400 | The booking ID is invalid. |
+| 401 | A valid login token is required. |
+| 404 | The booking is missing or belongs to another account. |
+| 409 | The booking was already cancelled or the event has started. |
+
 ## Verify a change
 
 Run these commands from `backend`:
@@ -160,5 +185,7 @@ Codex wrote the search tests and implemented the filters using bound SQLite para
 Codex implemented the admin update, seat addition and deletion routes and wrote tests for conflicting edits, simultaneous increments and deletion retries. A failing test exposed SQLite ID reuse, which led to a migration that preserves existing events and retires deleted IDs. A two-server check exposed a lock conflict during seat additions. Codex reproduced it with a second SQLite connection and enabled write-ahead logging with a two-second lock timeout.
 
 Codex wrote the booking tests, added the bookings schema and implemented the transaction that reserves seats and saves the purchase. It replaced the temporary deletion check with a real booking, simulated a failed insert to verify rollback, and ran two servers against the same SQLite file to check the last-seat race.
+
+Codex wrote the booking history and cancellation tests and implemented both endpoints. It tested buyer isolation, changes to event schedules, simultaneous cancellation attempts and rollback after a failed seat update. It also updated the capacity check to account for confirmed tickets that might later be returned.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.

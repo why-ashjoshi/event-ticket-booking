@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { Router, type RequestHandler } from 'express';
+import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { requireAdmin } from './authentication.js';
+import { bookingWriteError } from './booking-routes.js';
 import { bookTickets } from './bookings.js';
 import { noFilters, parseFilters, validateEvent } from './event-input.js';
 
@@ -11,7 +12,6 @@ const eventFields = `
 `;
 
 const SQLITE_CONSTRAINT_UNIQUE = 2067;
-const SQLITE_BUSY = 5;
 const editableFields = ['name', 'venue', 'category', 'startsAt', 'ticketPrice', 'eventCode', 'seatsAvailable'];
 
 const requireEventId: RequestHandler = (request, response, next) => {
@@ -105,18 +105,12 @@ export function createEventsRouter(db: DatabaseSync) {
     }
   });
 
-  router.post('/:id/book', requireEventId, (request, response) => {
-    try {
-      const result = bookTickets(db, response.locals.user.id, response.locals.eventId, request.body?.tickets);
-      const { status, ...body } = result;
-      response.status(status).json(body);
-    } catch (error) {
-      if (error instanceof Error && 'errcode' in error && error.errcode === SQLITE_BUSY) {
-        return response.status(503).json({ error: 'The booking system is busy. Please try again.' });
-      }
-      response.status(500).json({ error: 'Could not save the booking.' });
-    }
-  });
+  router.post('/:id/book', requireEventId, (request: Request, response: Response) => {
+    const { status, ...body } = bookTickets(
+      db, response.locals.user.id, response.locals.eventId, request.body?.tickets,
+    );
+    response.status(status).json(body);
+  }, bookingWriteError);
 
   router.post('/:id/add-seats', requireAdmin, requireEventId, (request, response) => {
     const id = response.locals.eventId;
