@@ -1,0 +1,120 @@
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import request from 'supertest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createApp } from '../src/app.js';
+import { openDatabase } from '../src/database.js';
+import { issueToken } from '../src/tokens.js';
+
+const concert = {
+  eventCode: 'PUN-101',
+  name: 'Acoustic Evening',
+  venue: 'Pune Amphitheatre',
+  category: 'concert',
+  startsAt: '2030-05-20T18:30:00+05:30',
+  ticketPrice: 499.95,
+  seatsAvailable: 50,
+};
+
+describe('Events', () => {
+  let directory: string;
+  let filename: string;
+  let db: ReturnType<typeof openDatabase>;
+  let app: ReturnType<typeof createApp>;
+  let admin: string;
+  let member: string;
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2030-05-20T12:00:00Z'));
+    const secret = randomBytes(32).toString('hex');
+    vi.stubEnv('JWT_SECRET', secret);
+    directory = mkdtempSync(join(tmpdir(), 'ticket-events-'));
+    filename = join(directory, 'test.sqlite');
+    db = openDatabase(filename);
+    db.exec(`
+      INSERT INTO users (id, email, password_hash, role) VALUES
+        (1, 'admin@example.com', 'unused', 'admin'),
+        (2, 'user@example.com', 'unused', 'user')
+    `);
+    app = createApp(db);
+    admin = 'Bearer ' + await issueToken('1', Buffer.from(secret));
+    member = 'Bearer ' + await issueToken('2', Buffer.from(secret));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    if (db?.isOpen) db.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  function createEvent(changes: Record<string, unknown> = {}) {
+    return request(app).post('/api/events').set('Authorization', admin)
+      .send({ ...concert, ...changes });
+  }
+
+  function listEvents() {
+    return request(app).get('/api/events').set('Authorization', member);
+  }
+
+  it('stores every event field, generates the ID and survives a restart', async () => {
+    const created = await createEvent().expect(201);
+    expect(created.body).toEqual({
+      event: { ...concert, id: expect.any(Number), startsAt: '2030-05-20T13:00:00.000Z' },
+    });
+    db.close();
+    db = openDatabase(filename);
+    app = createApp(db);
+    await listEvents().expect(200, { events: [created.body.event] });
+  });
+
+  it('requires authentication to list and admin access to create', async () => {
+    await request(app).get('/api/events').expect(401);
+    await request(app).post('/api/events').send(concert).expect(401);
+    await request(app).post('/api/events').set('Authorization', member).send(concert).expect(403);
+    await listEvents().expect(200, { events: [] });
+  });
+
+  it('rejects duplicate codes without replacing the original event', async () => {
+    const original = await createEvent().expect(201);
+    const duplicate = await createEvent({ eventCode: ' pun-101 ', name: 'Different event' }).expect(409);
+    expect(duplicate.body.error).toMatch(/event code.*already/i);
+    await listEvents().expect(200, { events: [original.body.event] });
+  });
+
+  it.each([
+    ['eventCode', '  '],
+    ['name', undefined],
+    ['venue', 12],
+    ['category', ''],
+    ['startsAt', '2030-02-30T15:00:00Z'],
+    ['startsAt', '2030-05-20T15:00:00'],
+    ['startsAt', 'not a date'],
+    ['ticketPrice', -1],
+    ['ticketPrice', 1.001],
+    ['ticketPrice', '50'],
+    ['seatsAvailable', -1],
+    ['seatsAvailable', 1.5],
+    ['seatsAvailable', '10'],
+  ] as const)('rejects invalid %s (%s) without saving the event', async (field, value) => {
+    const result = await createEvent({ [field]: value }).expect(400);
+    expect(result.body.error).toContain(field);
+    await listEvents().expect(200, { events: [] });
+  });
+
+  it('lists upcoming events by start time, including free and sold-out events', async () => {
+    const later = await createEvent().expect(201);
+    const next = await createEvent({
+      eventCode: 'FREE', startsAt: '2030-05-20T12:00:00.001Z', ticketPrice: 0, seatsAvailable: 0,
+    }).expect(201);
+    expect(next.body.event.id).not.toBe(later.body.event.id);
+    await createEvent({ eventCode: 'NOW', startsAt: '2030-05-20T12:00:00Z' }).expect(201);
+    await createEvent({ eventCode: 'PAST', startsAt: '2030-05-20T11:59:59Z' }).expect(201);
+    await listEvents().expect(200, { events: [next.body.event, later.body.event] });
+    vi.setSystemTime(new Date('2030-05-20T12:00:00.001Z'));
+    await listEvents().expect(200, { events: [later.body.event] });
+  });
+});

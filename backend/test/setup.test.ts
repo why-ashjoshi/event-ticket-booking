@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
@@ -27,6 +28,29 @@ describe('backend setup', () => {
       expect(response.body).toEqual({ status: 'ok' });
     } finally {
       db.close();
+    }
+  });
+
+  it('upgrades an existing version 1 database without losing user data', () => {
+    const legacyFile = join(directory, 'legacy.sqlite');
+    const legacy = new DatabaseSync(legacyFile);
+    try {
+      legacy.exec(`
+        CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, password_hash TEXT, role TEXT);
+        INSERT INTO users VALUES (1, 'admin@example.com', 'original-hash', 'admin');
+        PRAGMA user_version = 1;
+      `);
+    } finally {
+      legacy.close();
+    }
+    const upgraded = openDatabase(legacyFile);
+    try {
+      expect(upgraded.prepare('SELECT * FROM users').get()).toEqual({
+        id: 1, email: 'admin@example.com', password_hash: 'original-hash', role: 'admin',
+      });
+      expect(upgraded.prepare('SELECT * FROM events').all()).toEqual([]);
+    } finally {
+      upgraded.close();
     }
   });
 
