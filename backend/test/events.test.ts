@@ -116,6 +116,43 @@ describe('Events', () => {
     });
   });
 
+  describe('POST /api/events/:id/add-seats', () => {
+    function addSeats(id: string | number, seats: unknown) {
+      return request(app).post('/api/events/' + id + '/add-seats').set('Authorization', admin).send({ seats });
+    }
+
+    it('reopens a sold-out event and adds both concurrent increments', async () => {
+      const { body: { event } } = await createEvent({ seatsAvailable: 0 }).expect(201);
+      const first = await addSeats(event.id, 50).expect(200);
+      expect(first.body.event).toEqual({ ...event, seatsAvailable: 50 });
+      await Promise.all([addSeats(event.id, 2).expect(200), addSeats(event.id, 5).expect(200)]);
+      await listEvents().expect(200, { events: [{ ...event, seatsAvailable: 57 }] });
+    });
+
+    it('prevents a stale edit from overwriting added seats or changing other fields', async () => {
+      const { body: { event } } = await createEvent().expect(201);
+      await addSeats(event.id, 10).expect(200);
+      await request(app).put('/api/events/' + event.id).set('Authorization', admin)
+        .send({ ...concert, name: 'Stale edit' }).expect(409);
+      await listEvents().expect(200, { events: [{ ...event, seatsAvailable: 60 }] });
+    });
+
+    it.each([undefined, null, true, '5', 0, -1, 0.5, Number.MAX_SAFE_INTEGER])(
+      'rejects invalid or overflowing additions (%j) without changing availability', async seats => {
+        const { body: { event } } = await createEvent().expect(201);
+        const response = await addSeats(event.id, seats).expect(400);
+        expect(response.body.error).toMatch(/seats/i);
+        await listEvents().expect(200, { events: [event] });
+      },
+    );
+
+    it('distinguishes invalid IDs from missing events', async () => {
+      await addSeats('1.5', 1).expect(400);
+      const missing = await addSeats(999, 1).expect(404);
+      expect(missing.body.error).toMatch(/event not found/i);
+    });
+  });
+
   describe('GET /api/events/search', () => {
     it('requires authentication even when filters are supplied', async () => {
       await request(app).get('/api/events/search?venue=Pune').expect(401);
