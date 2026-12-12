@@ -9,6 +9,7 @@ import { createApp } from '../src/app.js';
 import { openDatabase } from '../src/database.js';
 
 const secret = randomBytes(32).toString('hex');
+const key = Buffer.from(secret);
 const credentials = { email: 'member@example.com', password: 'ExamplePassword123!' };
 
 function signedToken(subject = '1') {
@@ -20,6 +21,22 @@ function signedToken(subject = '1') {
     .setIssuedAt()
     .setExpirationTime('1h');
 }
+
+const invalidHeaders: [string, () => Promise<string>][] = [
+  ['wrong authorization scheme', async () => 'Basic ' + await signedToken().sign(key)],
+  ['malformed token', async () => 'Bearer invalid'],
+  ['altered signature', async () => {
+    const token = await signedToken().sign(key);
+    const [header, payload, signature] = token.split('.');
+    const first = signature[0] === 'a' ? 'b' : 'a';
+    return 'Bearer ' + [header, payload, first + signature.slice(1)].join('.');
+  }],
+  ['expired token', async () => 'Bearer ' + await signedToken().setExpirationTime(1).sign(key)],
+  ['wrong audience', async () => 'Bearer ' + await signedToken().setAudience('other-api').sign(key)],
+  ['wrong issuer', async () => 'Bearer ' + await signedToken().setIssuer('other-issuer').sign(key)],
+  ['wrong signing key', async () => 'Bearer ' + await signedToken().sign(randomBytes(32))],
+  ['invalid subject', async () => 'Bearer ' + await signedToken('1.0').sign(key)],
+];
 
 describe('Bearer authentication', () => {
   let directory: string;
@@ -74,25 +91,10 @@ describe('Bearer authentication', () => {
     await request(app).post('/api/events/1/add-seats').set('Authorization', bearer).expect(403);
   });
 
-  it('rejects malformed, tampered, expired and incorrectly scoped tokens', async () => {
-    const key = Buffer.from(secret);
+  it.each(invalidHeaders)('rejects requests with %s', async (_reason, makeHeader) => {
     db.prepare('INSERT INTO users (id, email, password_hash) VALUES (1, ?, ?)').run(credentials.email, 'unused');
-    const valid = await signedToken().sign(key);
-    const [header, payload, signature] = valid.split('.');
-    const tampered = [header, payload, (signature[0] === 'a' ? 'b' : 'a') + signature.slice(1)].join('.');
-    const invalidHeaders = [
-      'Basic ' + valid,
-      'Bearer invalid',
-      'Bearer ' + tampered,
-      'Bearer ' + await signedToken().setExpirationTime(1).sign(key),
-      'Bearer ' + await signedToken().setAudience('other-api').sign(key),
-      'Bearer ' + await signedToken().setIssuer('other-issuer').sign(key),
-      'Bearer ' + await signedToken().sign(randomBytes(32)),
-      'Bearer ' + await signedToken('1.0').sign(key),
-    ];
-    for (const value of invalidHeaders) {
-      await request(app).get('/api/events/probe').set('Authorization', value).expect(401);
-    }
+    const authorization = await makeHeader();
+    await request(app).get('/api/events/probe').set('Authorization', authorization).expect(401);
   });
 
   it('requires a strong configured key in production', () => {
