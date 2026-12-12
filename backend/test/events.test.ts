@@ -97,6 +97,70 @@ describe('Events', () => {
       await search({ name: "%_Live at O'Brien" }).expect(200, { events: [special.body.event] });
       await search({ name: '%' }).expect(200, { events: [special.body.event] });
     });
+
+    it('includes both ends of a UTC calendar day and supports one-sided date ranges', async () => {
+      const before = await createEvent().expect(201);
+      const first = await createEvent({ eventCode: 'FIRST', startsAt: '2030-05-21T00:00:00Z' }).expect(201);
+      const last = await createEvent({ eventCode: 'LAST', startsAt: '2030-05-21T23:59:59.999Z' }).expect(201);
+      const after = await createEvent({ eventCode: 'AFTER', startsAt: '2030-05-22T00:00:00Z' }).expect(201);
+
+      await search({ fromDate: '2030-05-21', toDate: '2030-05-21' })
+        .expect(200, { events: [first.body.event, last.body.event] });
+      await search({ toDate: '2030-05-20' }).expect(200, { events: [before.body.event] });
+      await search({ fromDate: '2030-05-22' }).expect(200, { events: [after.body.event] });
+    });
+
+    it('compares timestamps by instant, including offsets and exact endpoints', async () => {
+      const target = await createEvent().expect(201);
+      await createEvent({ eventCode: 'LATER', startsAt: '2030-05-20T13:00:00.001Z' }).expect(201);
+      await search({ fromDate: '2030-05-20T18:30:00+05:30', toDate: '2030-05-20T13:00:00Z' })
+        .expect(200, { events: [target.body.event] });
+    });
+
+    it('includes exact price boundaries, zero and single-sided filters', async () => {
+      const free = await createEvent({ eventCode: 'FREE', ticketPrice: 0 }).expect(201);
+      const cheap = await createEvent({ eventCode: 'CHEAP', ticketPrice: 0.29 }).expect(201);
+      const paid = await createEvent().expect(201);
+      await search({ maxPrice: '0' }).expect(200, { events: [free.body.event] });
+      await search({ minPrice: '499.95' }).expect(200, { events: [paid.body.event] });
+      await search({ minPrice: '0.29', maxPrice: '0.29' }).expect(200, { events: [cheap.body.event] });
+      await search({ minPrice: '0.30', maxPrice: '499.94' }).expect(200, { events: [] });
+    });
+
+    it('applies all five filters together and excludes events that have started', async () => {
+      const target = await createEvent().expect(201);
+      await createEvent({ eventCode: 'EXPENSIVE', ticketPrice: 500.01 }).expect(201);
+      await createEvent({ eventCode: 'OTHER', venue: 'Mumbai' }).expect(201);
+      await createEvent({ eventCode: 'LATE', startsAt: '2030-05-21T13:00:00Z' }).expect(201);
+      await createEvent({ eventCode: 'PAST', startsAt: '2030-05-20T11:00:00Z' }).expect(201);
+      await search({
+        name: 'evening', venue: 'PUNE', category: 'concert',
+        fromDate: '2030-05-20', toDate: '2030-05-20', minPrice: '400', maxPrice: '500',
+      }).expect(200, { events: [target.body.event] });
+    });
+
+    it.each([
+      ['fromDate', '2030-02-29'],
+      ['toDate', '2030-05-20T15:00'],
+      ['minPrice', '-1'],
+      ['maxPrice', '5.001'],
+      ['minPrice', '1e2'],
+      ['maxPrice', 'free'],
+      ['minPrice', ''],
+      ['venue', '   '],
+      ['category', ['concert', 'sports']],
+      ['fromDate', ['2030-05-20', '2030-05-21']],
+    ] as [string, string | string[]][])('rejects invalid %s (%s)', async (field, value) => {
+      const response = await search({ [field]: value }).expect(400);
+      expect(response.body.error).toContain(field);
+    });
+
+    it('rejects reversed date and price ranges with specific errors', async () => {
+      const dates = await search({ fromDate: '2030-05-22', toDate: '2030-05-21' }).expect(400);
+      expect(dates.body.error).toMatch(/fromDate.*toDate/);
+      const prices = await search({ minPrice: '100.01', maxPrice: '100' }).expect(400);
+      expect(prices.body.error).toMatch(/minPrice.*maxPrice/);
+    });
   });
 
   it('stores every event field, generates the ID and survives a restart', async () => {
