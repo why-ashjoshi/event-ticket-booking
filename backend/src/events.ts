@@ -17,6 +17,11 @@ function parseEventId(value: string): number | undefined {
 export function createEventsRouter(db: DatabaseSync) {
   const router = Router();
   const findEvent = db.prepare(`SELECT ${eventFields} FROM events WHERE id = ?`);
+  const addSeats = db.prepare(`
+    UPDATE events SET seats_available = seats_available + ?
+    WHERE id = ? AND seats_available <= ?
+    RETURNING ${eventFields}
+  `);
   const update = db.prepare(`
     UPDATE events SET event_code = ?, name = ?, venue = ?, category = ?,
       starts_at_ms = ?, price_paise = ?
@@ -86,6 +91,20 @@ export function createEventsRouter(db: DatabaseSync) {
     } finally {
       if (db.isTransaction) db.exec('ROLLBACK');
     }
+  });
+
+  router.post('/:id/add-seats', requireAdmin, (request, response) => {
+    const id = parseEventId(request.params.id);
+    if (!id) return response.status(400).json({ error: 'Invalid event ID.' });
+    const seats = request.body?.seats;
+    if (!Number.isSafeInteger(seats) || seats < 1) {
+      return response.status(400).json({ error: 'seats must be a positive whole number.' });
+    }
+
+    const event = addSeats.get(seats, id, Number.MAX_SAFE_INTEGER - seats);
+    if (event) return response.json({ event });
+    if (!findEvent.get(id)) return response.status(404).json({ error: 'Event not found.' });
+    response.status(400).json({ error: 'The resulting number of seats is too large.' });
   });
 
   router.get('/', (_request, response) => {
