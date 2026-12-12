@@ -112,6 +112,92 @@ describe('Bookings', () => {
     });
   });
 
+  describe('POST /api/bookings/:id/cancel', () => {
+    function cancel(bookingId: number | string, bearer = member) {
+      return request(app).post('/api/bookings/' + bookingId + '/cancel').set('Authorization', bearer);
+    }
+
+    it('restores exactly the purchased seats and retains the cancelled record across restarts', async () => {
+      const id = await createEvent();
+      const { body: { booking } } = await book(id, 2).expect(201);
+      await book(id, 1, otherMember).expect(201);
+      await request(app).post('/api/events/' + id + '/add-seats').set('Authorization', admin)
+        .send({ seats: 5 }).expect(200);
+      const cancelled = { ...booking, status: 'cancelled' };
+      await cancel(booking.id).expect(200, { booking: cancelled, seatsAvailable: 7 });
+
+      db.close();
+      db = openDatabase(filename);
+      app = createApp(db);
+      expect(available(id)).toBe(7);
+      const mine = await history().expect(200);
+      expect(mine.body.bookings).toMatchObject([{ ...cancelled, canCancel: false }]);
+      const theirs = await history(otherMember).expect(200);
+      expect(theirs.body.bookings).toMatchObject([{ status: 'confirmed', canCancel: true }]);
+      const retry = await cancel(booking.id).expect(409);
+      expect(retry.body.error).toMatch(/already cancelled/i);
+      expect(available(id)).toBe(7);
+    });
+
+    it('requires authentication and hides other buyers’ bookings even from an admin', async () => {
+      const id = await createEvent();
+      const { body: { booking } } = await book(id, 2).expect(201);
+      await request(app).post('/api/bookings/' + booking.id + '/cancel').expect(401);
+      const missing = await cancel(999).expect(404);
+      expect(missing.body.error).toMatch(/booking not found/i);
+      await cancel(booking.id, otherMember).send({ userId: booking.userId }).expect(404, missing.body);
+      await cancel(booking.id, admin).expect(404, missing.body);
+      await cancel('1.0').expect(400);
+      expect(available(id)).toBe(1);
+      expect((await history()).body.bookings[0].status).toBe('confirmed');
+    });
+
+    it('allows the owner to cancel one millisecond before the start', async () => {
+      const id = await createEvent({ startsAt: '2030-05-20T12:00:00.001Z' });
+      const { body: { booking } } = await book(id, 3).expect(201);
+      await cancel(booking.id).expect(200);
+      expect(available(id)).toBe(3);
+      await book(id, 3, otherMember).expect(201);
+      expect(available(id)).toBe(0);
+    });
+
+    it.each([now, '2030-05-20T11:59:59.999Z'])('honours the rescheduled start at %s', async startsAt => {
+      const id = await createEvent();
+      const { body: { booking } } = await book(id, 1).expect(201);
+      await request(app).put('/api/events/' + id).set('Authorization', admin).send({ startsAt }).expect(200);
+      const response = await cancel(booking.id).expect(409);
+      expect(response.body.error).toMatch(/started/i);
+      expect(available(id)).toBe(2);
+      expect((await history()).body.bookings).toMatchObject([{ ...booking, canCancel: false }]);
+    });
+
+    it('allows only one concurrent cancellation and protects the cancelled history from deletion', async () => {
+      const id = await createEvent();
+      const { body: { booking } } = await book(id, 2).expect(201);
+      const results = await Promise.all([cancel(booking.id), cancel(booking.id)]);
+      expect(results.map(result => result.status).sort()).toEqual([200, 409]);
+      expect(available(id)).toBe(3);
+      await request(app).delete('/api/events/' + id).set('Authorization', admin).expect(409);
+      expect((await history()).body.bookings).toMatchObject([{ status: 'cancelled', canCancel: false }]);
+    });
+
+    it('rolls back the cancellation when seat restoration fails, then allows a retry', async () => {
+      const id = await createEvent();
+      const { body: { booking } } = await book(id, 2).expect(201);
+      db.exec(`
+        CREATE TEMP TRIGGER reject_restore BEFORE UPDATE OF seats_available ON events
+        BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END;
+      `);
+      const failed = await cancel(booking.id).expect(500);
+      expect(failed.body.error).toMatch(/booking/i);
+      expect((await history()).body.bookings).toMatchObject([{ ...booking, canCancel: true }]);
+      expect(available(id)).toBe(1);
+      db.exec('DROP TRIGGER reject_restore');
+      await cancel(booking.id).expect(200);
+      expect(available(id)).toBe(3);
+    });
+  });
+
   it('confirms the authenticated buyer at the stored price and persists the result', async () => {
     const id = await createEvent();
     const response = await request(app).post('/api/events/' + id + '/book')
