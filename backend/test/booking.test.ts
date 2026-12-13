@@ -139,6 +139,38 @@ describe('Bookings', () => {
   });
 
   describe('GET /api/bookings/me', () => {
+    it('counts only owned bookings and keeps cancelled entries and tied timestamps in stable pages', async () => {
+      const id = await createEvent();
+      const first = (await book(id, 1).expect(201)).body.booking;
+      await book(id, 1, otherMember).expect(201);
+      const last = (await book(id, 1).expect(201)).body.booking;
+      await request(app).post('/api/bookings/' + first.id + '/cancel').set('Authorization', member).expect(200);
+      const result = await history().query({ limit: 1, userId: 3 }).expect(200).expect('Cache-Control', 'no-store');
+      expect(result.body.pagination).toEqual({ page: 1, limit: 1, total: 2, totalPages: 2 });
+      expect(result.body.bookings).toMatchObject([{ ...last, canCancel: true }]);
+      const next = await history().query({ page: 2, limit: 1 }).expect(200);
+      expect(next.body.bookings).toMatchObject([{ id: first.id, status: 'cancelled', canCancel: false }]);
+      await history(admin).query({ limit: 1 }).expect(200, {
+        bookings: [], pagination: { page: 1, limit: 1, total: 0, totalPages: 0 },
+      });
+    });
+
+    it('sorts history by purchase time, current event date, original ticket price and total', async () => {
+      const later = await createEvent({ ticketPrice: 100 });
+      const earlier = await createEvent({ eventCode: 'EARLY', startsAt: '2030-05-20T13:00:00Z', ticketPrice: 150 });
+      const first = (await book(later, 2).expect(201)).body.booking;
+      const second = (await book(earlier, 1).expect(201)).body.booking;
+      await request(app).put('/api/events/' + later).set('Authorization', admin).send({ ticketPrice: 300 }).expect(200);
+      for (const [sortBy, expected] of Object.entries({
+        bookedAt: first, startsAt: second, ticketPrice: first, totalPrice: second,
+      })) {
+        const result = await history().query({ sortBy, order: 'asc', limit: 1 }).expect(200);
+        expect(result.body.bookings).toMatchObject([expected]);
+      }
+      await history().query({ sortBy: 'userId' }).expect(400);
+      await history().query({ limit: 0 }).expect(400);
+    });
+
     it('requires authentication and returns an empty list for a new account', async () => {
       await request(app).get('/api/bookings/me').expect(401);
       await history().expect(200, { bookings: [] });

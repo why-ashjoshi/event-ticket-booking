@@ -69,7 +69,7 @@ describe('API documentation', () => {
     await SwaggerParser.dereference(spec, { resolve: { external: false } });
     const search = spec.paths['/api/events/search'].get;
     expect(search.parameters.map((p: { name: string }) => p.name).sort()).toEqual([
-      'category', 'fromDate', 'maxPrice', 'minPrice', 'name', 'toDate', 'venue',
+      'category', 'fromDate', 'limit', 'maxPrice', 'minPrice', 'name', 'order', 'page', 'sortBy', 'toDate', 'venue',
     ]);
     const book = spec.paths['/api/events/{id}/book'].post;
     expect(book.parameters).toContainEqual(expect.objectContaining({ name: 'Idempotency-Key', in: 'header' }));
@@ -79,6 +79,20 @@ describe('API documentation', () => {
     expect(book.responses[429].headers['Retry-After']).toBeDefined();
     expect(book.responses[201].headers['RateLimit-Remaining']).toBeDefined();
     expect(spec.paths['/api/events/{id}'].delete.responses[204].content).toBeUndefined();
+  });
+
+  it('documents optional pagination, sorting and validation on each list operation', async () => {
+    const spec = await document();
+    await SwaggerParser.dereference(spec, { resolve: { external: false } });
+    for (const path of ['/api/events', '/api/events/search', '/api/bookings/me']) {
+      const operation = spec.paths[path].get;
+      const fields = operation.parameters.map((param: { name: string }) => param.name);
+      expect(fields).toEqual(expect.arrayContaining(['page', 'limit', 'sortBy', 'order']));
+      expect(operation.responses[400]).toBeDefined();
+      const schema = operation.responses[200].content['application/json'].schema;
+      expect(schema.required).not.toContain('pagination');
+      expect(schema.properties.pagination.required).toEqual(expect.arrayContaining(['page', 'limit', 'total', 'totalPages']));
+    }
   });
 
   it('shows the booking status and available seats before and after cancellation', async () => {

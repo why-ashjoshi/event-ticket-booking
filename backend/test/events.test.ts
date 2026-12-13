@@ -66,6 +66,71 @@ describe('Events', () => {
     return request(app).get('/api/events/search').set('Authorization', member).query(query);
   }
 
+  describe('event pagination and sorting', () => {
+    it('keeps the complete list by default and returns the last partial page on request', async () => {
+      const events = [];
+      for (let i = 0; i < 11; i++) {
+        const result = await createEvent({ eventCode: 'TIE-' + i }).expect(201);
+        events.push(result.body.event);
+      }
+      await listEvents().expect(200, { events });
+      await listEvents().query({ page: 2 }).expect(200, {
+        events: events.slice(10), pagination: { page: 2, limit: 10, total: 11, totalPages: 2 },
+      });
+      await listEvents().query({ limit: 100 }).expect(200, {
+        events, pagination: { page: 1, limit: 100, total: 11, totalPages: 1 },
+      });
+    });
+
+    it('sorts the whole list by date or numeric price before taking a page, breaking ties by ID', async () => {
+      const first = (await createEvent({ eventCode: 'FIRST', ticketPrice: 9.99 }).expect(201)).body.event;
+      const second = (await createEvent({ eventCode: 'SECOND', ticketPrice: 9.99 }).expect(201)).body.event;
+      const late = (await createEvent({
+        eventCode: 'LATE', ticketPrice: 100, startsAt: '2030-05-21T00:00:00Z',
+      }).expect(201)).body.event;
+      const free = (await createEvent({ eventCode: 'FREE', ticketPrice: 0, seatsAvailable: 0 }).expect(201)).body.event;
+      await listEvents().query({ sortBy: 'ticketPrice' }).expect(200, { events: [free, first, second, late] });
+      await listEvents().query({ sortBy: 'startsAt', order: 'desc' })
+        .expect(200, { events: [late, free, second, first] });
+      const query = { sortBy: 'ticketPrice', order: 'desc', limit: 2 };
+      await listEvents().query(query).expect(200, {
+        events: [late, second], pagination: { page: 1, limit: 2, total: 4, totalPages: 2 },
+      });
+      await listEvents().query({ ...query, page: 2 }).expect(200, {
+        events: [first, free], pagination: { page: 2, limit: 2, total: 4, totalPages: 2 },
+      });
+    });
+
+    it('counts only upcoming matches and distinguishes an empty page from an empty search', async () => {
+      const expensive = (await createEvent().expect(201)).body.event;
+      await createEvent({ eventCode: 'CHEAP', ticketPrice: 9 }).expect(201);
+      await createEvent({ eventCode: 'OTHER', venue: 'Mumbai' }).expect(201);
+      await createEvent({ eventCode: 'PAST', startsAt: '2030-05-20T12:00:00Z' }).expect(201);
+      const query = { venue: 'pune', minPrice: '9', sortBy: 'ticketPrice', order: 'asc', limit: '1' };
+      await search({ ...query, page: '2' }).expect(200, {
+        events: [expensive], pagination: { page: 2, limit: 1, total: 2, totalPages: 2 },
+      });
+      await search({ ...query, page: '3' }).expect(200, {
+        events: [], pagination: { page: 3, limit: 1, total: 2, totalPages: 2 },
+      });
+      await search({ ...query, minPrice: '500' }).expect(200, {
+        events: [], pagination: { page: 1, limit: 1, total: 0, totalPages: 0 },
+      });
+    });
+
+    it.each([
+      ['page', '0'], ['page', '-1'], ['page', '1.5'], ['page', '9007199254740991'],
+      ['limit', ''], ['limit', '101'], ['limit', '1e1'], ['limit', ['1', '2']],
+      ['sortBy', 'bookedAt'], ['sortBy', 'constructor'], ['sortBy', ['ticketPrice', 'startsAt']],
+      ['order', 'sideways'], ['order', ['asc', 'desc']],
+    ] as [string, string | string[]][])('rejects invalid %s (%s) on both routes', async (field, value) => {
+      const query = { [field]: value };
+      const list = await listEvents().query(query).expect(400);
+      expect(list.body.error).toContain(field);
+      await search(query).expect(400, list.body);
+    });
+  });
+
   describe('PUT /api/events/:id', () => {
     function update(id: number | string, changes: Record<string, unknown>) {
       return request(app).put('/api/events/' + id).set('Authorization', admin).send(changes);
