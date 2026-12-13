@@ -1,4 +1,4 @@
-# Event Ticket Booking System
+# eventmaxx — Event Ticket Booking System
 
 An Incubyte TDD assessment for a full-stack event booking application. The Express API supports registration, JWT login, admin event management, search, ticket purchases, waitlists, email notifications, booking history, cancellation, QR check-in and admin analytics using file-backed SQLite. Vitest and Supertest exercise the API and its access controls.
 
@@ -18,7 +18,7 @@ Set `DATABASE_PATH` to choose a different database file and `PORT` to choose a d
 
 ## Run the frontend
 
-Frontrow is the working name for the React SPA. Part 8.1 includes the responsive guest screen, routing, a live connection check and a link to Swagger UI. Sign-in and registration forms are planned for later steps. The frontend uses TypeScript, React Router, Tailwind CSS and locally bundled fonts.
+The eventmaxx React SPA uses TypeScript, React Router, Tailwind CSS, React Hook Form and Zod. The orange, black and white ticket design includes an original pixel-art concert scene and locally bundled Jersey 10 and DM Sans fonts.
 
 Leave the backend running. Open a second PowerShell terminal at the repository root, using Node.js 24.
 
@@ -28,11 +28,17 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Open [Frontrow](http://localhost:5173). The guest screen at `/login` checks `/api/health`. Select **Check connection** to verify it again. If the API is unavailable, start the backend and select **Retry connection**. **API docs** opens Swagger UI through the same proxy.
+Open [eventmaxx](http://localhost:5173). The header checks `/api/health`. Use the refresh button to check again after starting the backend. **API docs** in the footer opens Swagger UI through the same proxy.
+
+1. Choose **Create account**. Enter an email address, a password and the same password again. Only the email and password go to the server. Registration always creates an ordinary user.
+2. Sign in with the prefilled email and your password. The app returns to the requested protected page or opens `/events`. At Part 8.3, these pages show the account and a sign-out control. Event browsing and booking screens are still pending.
+3. Reload to restore your session. Visit `/admin/events` as a regular user to see the access restriction. **Sign out** ends the current browser session.
+
+The access token stays in memory. The browser handles the HttpOnly refresh cookie. Protected API requests can refresh once on a 401 and retry once. Where supported, Web Locks serialize cookie updates across tabs and BroadcastChannel signals account changes without sharing tokens.
 
 Vite forwards `/api`, `/api-docs` and `/openapi.json` to `http://127.0.0.1:3000` and preserves the browser's Host header for origin checks. If your backend uses another port, set `$env:API_TARGET = 'http://127.0.0.1:3001'` before starting Vite. Keep credentials and signing keys in the backend.
 
-Run checks from `frontend`. Component tests use controlled health responses and work without a running API.
+Run checks from `frontend`. Component tests use controlled health and authentication responses and work without a running API.
 
 | Command | Purpose |
 | --- | --- |
@@ -557,6 +563,8 @@ Codex wrote the email tests and implemented the SQLite outbox, HTML and plain-te
 
 Codex wrote the session tests and implemented short-lived access JWTs, rotating refresh cookies, reuse detection and logout for one or all sessions. It updated test fixtures, Swagger and the login guide, verified cookie behavior in Chrome, exercised simultaneous refresh requests across two API servers and corrected an expiry precision issue.
 
-Codex planned the frontend, scaffolded React, TypeScript, Tailwind and the test tooling, and created the Frontrow guest screen and original ticket artwork. It wrote tests for navigation, API failures and retries, then checked mobile and desktop layouts and the same-origin proxy in Chrome. A browser walkthrough led to clearer feedback after a successful recheck and hiding the docs link when the service is unreachable.
+Codex planned the frontend, scaffolded React, TypeScript, Tailwind and the test tooling, and created the initial guest screen and original ticket artwork. It wrote tests for navigation, API failures and retries, then checked mobile and desktop layouts and the same-origin proxy in Chrome. A browser walkthrough led to clearer feedback after a successful recheck and hiding the docs link when the service is unreachable.
+
+I chose the eventmaxx name, palette and retro pixel-art direction. Codex designed the concert scene and ticket interface, wrote the registration, login and session tests and implemented the forms, validation, session renewal, route checks and sign-out. Codex used Chrome and a temporary SQLite database to check browser behavior.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.

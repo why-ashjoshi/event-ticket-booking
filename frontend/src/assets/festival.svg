@@ -1,0 +1,200 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 210" preserveAspectRatio="none" shape-rendering="crispEdges">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#f9550c"/><stop offset=".45" stop-color="#ff932f"/><stop offset=".72" stop-color="#ffbd62"/>
+    </linearGradient>
+    <pattern id="dither" width="4" height="4" patternUnits="userSpaceOnUse">
+      <path fill="#fff" opacity=".13" d="M0 0h1v1H0zM2 2h1v1H2z"/>
+    </pattern>
+    <pattern id="steel" width="10" height="10" patternUnits="userSpaceOnUse">
+      <path fill="#121110" d="M0 0h10v1H0zM0 9h10v1H0zM0 1h2v1h1v1h1v1h2V3h1V2h1V1h2v2H9v1H8v1H7v1h1v1h1v1h1v1H8V8H7V7H6V6H4v1H3v1H2v1H0V8h1V7h1V6h1V5H2V4H1V3H0z"/>
+    </pattern>
+    <g id="cloud">
+      <path fill="#ffb359" d="M0 14h6v-3h9V8h6V4h5V1h12v3h4v4h6v2h9v3h9v2H0zM18 18h17v1H18zM-8 11h9v1h-9z"/>
+      <path fill="#ffdf97" d="M15 8h6V4h5V1h12v2H27v3h-4v3h-8zM6 11h9v1H6zM41 8h7v1h-7zM56 13h10v1H56z"/>
+    </g>
+    <path id="spark" fill="#fff9db" d="M-1-4h2v3h3v2H1v3h-2V1h-3v-2h3z"/>
+    <path id="note" d="M0 0h5v-1h5v10H8v1H5V7h3V2H2v8H0v1h-3V8h3z"/>
+    <g id="woofer">
+      <path fill="#101010" d="M0 0h28v28H0z"/>
+      <path fill="#39302b" d="M2 2h24v24H2z"/>
+      <path fill="#121110" d="M9 3h10v2h3v3h2v3h1v7h-2v3h-3v3H8v-2H5v-3H3v-9h2V7h2V5h2z"/>
+      <path fill="#eb5714" d="M9 4h10v1H9zM6 6h3v1H6zM4 8h2v3H4zM4 17h1v3H4zM6 21h2v1H6zM10 23h8v1h-8zM22 9h1v3h-1z"/>
+      <path fill="#493126" d="M11 8h6v2h2v2h1v5h-2v2h-8v-2H8v-6h3z"/>
+      <path fill="#141212" d="M12 10h4v2h2v4h-2v2h-4v-2h-2v-4h2z"/>
+      <path fill="#ff8a2e" d="M11 10h4v1h-4zM10 11h1v2h-1z"/>
+    </g>
+    <g id="light">
+      <path fill="#161412" d="M2 0h4v3h3v7H0V3h2z"/>
+      <path fill="#ff6b18" d="M1 5h7v4H1z"/>
+      <path fill="#fff6bc" d="M2 6h5v3H2z"/>
+    </g>
+    <g id="rig">
+      <path fill="url(#steel)" d="M0 0h70v10H0zM10 10h10v120H10z"/>
+      <path fill="#101010" d="M0 0h70v2H0zM0 9h70v2H0zM9 10h2v120H9zM19 10h2v120h-2zM33 11h2v9h-2zM55 11h2v9h-2z"/>
+      <path fill="#fff5b5" opacity=".3" d="M23 18h5l77 88H62zM61 18h5l83 68-36 7z"/>
+      <use href="#light" x="21" y="10"/><use href="#light" x="61" y="10"/>
+      <use href="#woofer" x="31" y="18"/><use href="#woofer" x="31" y="46"/>
+      <path fill="#121110" d="M0 67h33v63H0z"/>
+      <use href="#woofer" x="2" y="69"/><use href="#woofer" x="2" y="97"/>
+    </g>
+    <path id="fan" d="M-5 0h3v-3h6v2h2v8H4v3h4v2h3v3h2v24h-25V15h2v-3h3v-2h4V7h-2z"/>
+    <path id="arm" d="M0 0h2v7h1V4h2v3h1V5h2v2h1V1h2v12h-1v2H8v10h1v8h2v6h3v10H5v-6H4v-7H2V25H1V15h-2v-3h-2V8h2v2h1z"/>
+    <path id="fist" d="M1 0h7v2h2v3h2v4h-2v3H8v5H7v8H5v7H3v13h-9V31h2v-8h2v-7h2v-5h-2V3h3z"/>
+  </defs>
+  <rect width="400" height="210" fill="url(#sky)"/>
+  <path fill="url(#dither)" d="M0 0h400v43H0zM0 114h400v36H0z"/>
+  <use href="#cloud" x="-20" y="18"/><use href="#cloud" x="87" y="32"/>
+  <use href="#cloud" x="262" y="11"/><use href="#cloud" x="349" y="31"/>
+  <use href="#cloud" x="20" y="75"/><use href="#cloud" x="284" y="80"/>
+  <path fill="#fff7cd" d="M69 49h13v2h6v2h4v3h3v3h3v5h2v5h2v12H49V69h2v-5h2v-5h3v-3h3v-3h4v-2h6zM49 83h53v5H49zM51 90h49v4H51zM55 97h41v3H55zM61 103h29v2H61z"/>
+  <path fill="#ffd487" d="M25 73h34v2H25zM85 65h38v2H85zM103 69h27v1h-27zM256 63h44v2h-44zM307 60h15v1h-15z"/>
+  <use href="#spark" x="61" y="19"/><use href="#spark" x="109" y="57"/><use href="#spark" x="302" y="44"/>
+  <use href="#spark" x="379" y="15"/><use href="#spark" x="12" y="50"/><use href="#spark" x="343" y="61"/>
+  <path fill="#fffbd7" d="M32 9h2v2h-2zM74 34h2v2h-2zM129 13h2v2h-2zM280 34h2v2h-2zM324 7h2v2h-2zM327 49h2v2h-2zM390 55h2v2h-2zM41 46h2v2h-2z"/>
+  <g fill="#251711">
+    <use href="#note" x="87" y="16"/><use href="#note" x="339" y="22"/>
+    <use href="#note" transform="translate(286 61) scale(.8)"/><use href="#note" transform="translate(20 38) scale(.7)"/>
+  </g>
+  <path fill="#f9822b" d="M0 125h4v-8h4v7h4v5h4v3h4v1h4v2h4v-3h4v1h4v0h4v-2h4v5h4v-1h4v2h4v-3h4v-1h4v-7h4v-5h4v-2h4v-1h4v-2h4v4h4v0h4v2h4v0h4v-3h4v2h4v-2h4v2h4v4h4v5h4v5h4v1h4v4h4v-3h4v0h4v-3h4v-3h4v0h4v-3h4v1h4v1h4v-1h4v-1h4v-5h4v-6h4v-2h4v-2h4v2h4v4h4v3h4v4h4v0h4v1h4v-2h4v2h4v-1h4v3h4v4h4v4h4v2h4v0h4v0h4v-3h4v-8h4v0h4v-3h4v-4h4v2h4v-1h4v2h4v-2h4v-1h4v-6h4v-2h4v0h4v4h4v5h4v4h4v3h4v2h4v2h4v-1h4v-1h4v1h4v-2h4v3h4v4h4v-2h4v2h4v-2h4v-7h4v-2h4v-4h4v-4h4v0h4v1h4v0h4v3h4v0h4v1h4v-2h4v-1V210H0z"/>
+  <path fill="#e85d17" d="M0 137h4v-12h4v2h4v7h4v2h4v3h4v2h4v2h4v-2h4v2h4v-2h4v3h4v1h4v6h4v0h4v-1h4v-4h4v-6h4v-1h4v-6h4v0h4v-2h4v2h4v0h4v1h4v-2h4v0h4v-3h4v1h4v1h4v2h4v6h4v2h4v4h4v3h4v0h4v-2h4v-2h4v1h4v-1h4v2h4v0h4v-1h4v-2h4v-4h4v-1h4v-7h4v-1h4v-4h4v0h4v3h4v3h4v1h4v1h4v1h4v1h4v-1h4v2h4v1h4v6h4v3h4v3h4v1h4v0h4v-5h4v-1h4v-3h4v-5h4v1h4v2h4v-1h4v-2h4v0h4v-5h4v-5h4v-2h4v0h4v2h4v4h4v6h4v1h4v4h4v2h4v-2h4v0h4v1h4v1h4v3h4v1h4v4h4v-4h4v0h4v-5h4v-3h4v-7h4v0h4v-1h4v1h4v-1h4v2h4v1h4v-2h4v-2V210H0z"/>
+  <path fill="#b84214" d="M0 151h4v4h4v4h4v5h4v1h4v-4h4v-1h4v-3h4v1h4v-2h4v1h4v0h4v-1h4v1h4v-6h4v-4h4v-3h4v-3h4v1h4v-1h4v5h4v3h4v0h4v3h4v-3h4v-1h4v2h4v4h4v3h4v2h4v5h4v3h4v-3h4v-1h4v-3h4v-4h4v-2h4v-4h4v0h4v2h4v-1h4v-2h4v-3h4v0h4v-3h4v-4h4v0h4v3h4v4h4v6h4v2h4v2h4v0h4v-1h4v3h4v-1h4v0h4v4h4v1h4v2h4v-2h4v-2h4v-6h4v-5h4v-3h4v-2h4v0h4v2h4v0h4v1h4v-1h4v1h4v-2h4v-1h4v1h4v3h4v6h4v4h4v2h4v3h4v-1h4v-3h4v0h4v-2h4v-2h4v3h4v-1h4v1h4v-2h4v-1h4v-6h4v-5h4v-4h4v2h4v1h4v0h4v3h4v3h4v2h4v1h4v-2h4v-1h4v2V210H0z"/>
+  <path fill="#77290e" d="M0 165h4v15h4v-3h4v-2h4v-4h4v-4h4v-1h4v-2h4v1h4v1h4v0h4v-5h4v-1h4v-5h4v-1h4v-1h4v4h4v2h4v7h4v2h4v2h4v2h4v0h4v-2h4v-1h4v3h4v2h4v3h4v1h4v-2h4v-2h4v-4h4v-6h4v-2h4v-5h4v-1h4v3h4v3h4v-1h4v1h4v0h4v-1h4v-2h4v-1h4v5h4v1h4v5h4v6h4v1h4v3h4v-2h4v-2h4v-4h4v-1h4v1h4v0h4v0h4v1h4v-3h4v-4h4v-4h4v-5h4v-2h4v0h4v4h4v0h4v4h4v2h4v0h4v2h4v-2h4v1h4v3h4v1h4v5h4v2h4v3h4v-1h4v-1h4v-4h4v-5h4v-4h4v0h4v2h4v-3h4v1h4v1h4v-4h4v-3h4v-4h4v-1h4v1h4v5h4v3h4v6h4v1h4v2h4v3h4v-2h4v-3h4v3h4v-1h4v5V210H0z"/>
+  <use href="#rig" transform="translate(-10 62)"/><use href="#rig" transform="translate(410 54) scale(-1 1)"/>
+  <g fill="#75250d">
+    <path d="M0 174h400v40H0z"/>
+    <use href="#fan" x="0" y="161"/>
+    <use href="#fist" transform="translate(12 151) scale(1 1)"/>
+    <use href="#fan" x="19" y="161"/>
+    <use href="#fan" x="36" y="165"/>
+    <use href="#arm" transform="translate(53 139) scale(1 1)"/>
+    <use href="#fan" x="53" y="161"/>
+    <use href="#fist" transform="translate(66 146) scale(-1 1)"/>
+    <use href="#fan" x="72" y="160"/>
+    <use href="#fist" transform="translate(84 138) scale(1 1)"/>
+    <use href="#fan" x="87" y="158"/>
+    <use href="#arm" transform="translate(95 145) scale(1 1)"/>
+    <use href="#fan" x="101" y="165"/>
+    <use href="#arm" transform="translate(117 140) scale(1 1)"/>
+    <use href="#fan" x="121" y="165"/>
+    <use href="#fist" transform="translate(136 135) scale(-1 1)"/>
+    <use href="#fan" x="136" y="163"/>
+    <use href="#fan" x="151" y="159"/>
+    <use href="#fist" transform="translate(157 150) scale(-1 1)"/>
+    <use href="#fan" x="164" y="166"/>
+    <use href="#arm" transform="translate(180 137) scale(1 1)"/>
+    <use href="#fan" x="181" y="157"/>
+    <use href="#fist" transform="translate(190 131) scale(1 1)"/>
+    <use href="#fan" x="194" y="159"/>
+    <use href="#fist" transform="translate(212 151) scale(1 1)"/>
+    <use href="#fan" x="214" y="164"/>
+    <use href="#fist" transform="translate(222 152) scale(1 1)"/>
+    <use href="#fan" x="227" y="165"/>
+    <use href="#arm" transform="translate(238 154) scale(-1 1)"/>
+    <use href="#fan" x="240" y="165"/>
+    <use href="#fan" x="257" y="160"/>
+    <use href="#fan" x="272" y="160"/>
+    <use href="#arm" transform="translate(290 145) scale(-1 1)"/>
+    <use href="#fan" x="289" y="158"/>
+    <use href="#fan" x="303" y="159"/>
+    <use href="#fist" transform="translate(327 138) scale(-1 1)"/>
+    <use href="#fan" x="323" y="159"/>
+    <use href="#fist" transform="translate(343 149) scale(1 1)"/>
+    <use href="#fan" x="341" y="162"/>
+    <use href="#arm" transform="translate(355 144) scale(-1 1)"/>
+    <use href="#fan" x="356" y="165"/>
+    <use href="#arm" transform="translate(370 154) scale(1 1)"/>
+    <use href="#fan" x="373" y="164"/>
+    <use href="#fan" x="391" y="161"/>
+    <use href="#fan" x="404" y="166"/>
+  </g>
+  <g fill="#38190e">
+    <path d="M0 191h400v40H0z"/>
+    <use href="#fist" transform="translate(-3 151) scale(1 1)"/>
+    <use href="#fan" x="0" y="179"/>
+    <use href="#fist" transform="translate(20 159) scale(1 1)"/>
+    <use href="#fan" x="17" y="180"/>
+    <use href="#arm" transform="translate(39 170) scale(1 1)"/>
+    <use href="#fan" x="36" y="183"/>
+    <use href="#fan" x="54" y="176"/>
+    <use href="#fan" x="70" y="180"/>
+    <use href="#arm" transform="translate(87 163) scale(-1 1)"/>
+    <use href="#fan" x="88" y="175"/>
+    <use href="#arm" transform="translate(109 168) scale(-1 1)"/>
+    <use href="#fan" x="105" y="180"/>
+    <use href="#fan" x="125" y="178"/>
+    <use href="#fist" transform="translate(140 163) scale(1 1)"/>
+    <use href="#fan" x="144" y="183"/>
+    <use href="#arm" transform="translate(154 149) scale(-1 1)"/>
+    <use href="#fan" x="161" y="174"/>
+    <use href="#fan" x="177" y="176"/>
+    <use href="#fist" transform="translate(193 169) scale(-1 1)"/>
+    <use href="#fan" x="195" y="181"/>
+    <use href="#fist" transform="translate(219 167) scale(-1 1)"/>
+    <use href="#fan" x="215" y="179"/>
+    <use href="#fist" transform="translate(226 154) scale(1 1)"/>
+    <use href="#fan" x="229" y="181"/>
+    <use href="#fan" x="246" y="181"/>
+    <use href="#arm" transform="translate(259 170) scale(1 1)"/>
+    <use href="#fan" x="263" y="182"/>
+    <use href="#fan" x="276" y="181"/>
+    <use href="#fan" x="294" y="176"/>
+    <use href="#fan" x="313" y="176"/>
+    <use href="#fan" x="326" y="183"/>
+    <use href="#arm" transform="translate(340 163) scale(1 1)"/>
+    <use href="#fan" x="342" y="174"/>
+    <use href="#arm" transform="translate(355 166) scale(1 1)"/>
+    <use href="#fan" x="355" y="182"/>
+    <use href="#fist" transform="translate(364 160) scale(1 1)"/>
+    <use href="#fan" x="371" y="182"/>
+    <use href="#fan" x="388" y="175"/>
+    <use href="#fist" transform="translate(402 158) scale(-1 1)"/>
+    <use href="#fan" x="406" y="180"/>
+  </g>
+  <g fill="#101010">
+    <path d="M0 204h400v40H0z"/>
+    <use href="#arm" transform="translate(-1 166) scale(-1 1)"/>
+    <use href="#fan" x="0" y="189"/>
+    <use href="#arm" transform="translate(13 171) scale(1 1)"/>
+    <use href="#fan" x="20" y="192"/>
+    <use href="#fist" transform="translate(40 175) scale(1 1)"/>
+    <use href="#fan" x="39" y="194"/>
+    <use href="#fist" transform="translate(48 174) scale(-1 1)"/>
+    <use href="#fan" x="53" y="190"/>
+    <use href="#arm" transform="translate(60 171) scale(1 1)"/>
+    <use href="#fan" x="66" y="189"/>
+    <use href="#fist" transform="translate(76 182) scale(1 1)"/>
+    <use href="#fan" x="81" y="193"/>
+    <use href="#arm" transform="translate(94 172) scale(1 1)"/>
+    <use href="#fan" x="94" y="189"/>
+    <use href="#fist" transform="translate(116 176) scale(-1 1)"/>
+    <use href="#fan" x="112" y="187"/>
+    <use href="#arm" transform="translate(125 177) scale(1 1)"/>
+    <use href="#fan" x="132" y="189"/>
+    <use href="#fan" x="150" y="188"/>
+    <use href="#fist" transform="translate(171 185) scale(1 1)"/>
+    <use href="#fan" x="170" y="196"/>
+    <use href="#fist" transform="translate(179 176) scale(1 1)"/>
+    <use href="#fan" x="185" y="187"/>
+    <use href="#fist" transform="translate(200 167) scale(1 1)"/>
+    <use href="#fan" x="199" y="191"/>
+    <use href="#arm" transform="translate(212 173) scale(-1 1)"/>
+    <use href="#fan" x="213" y="194"/>
+    <use href="#arm" transform="translate(222 174) scale(1 1)"/>
+    <use href="#fan" x="229" y="192"/>
+    <use href="#fan" x="247" y="193"/>
+    <use href="#fan" x="260" y="192"/>
+    <use href="#arm" transform="translate(274 175) scale(1 1)"/>
+    <use href="#fan" x="279" y="187"/>
+    <use href="#fist" transform="translate(290 171) scale(1 1)"/>
+    <use href="#fan" x="295" y="195"/>
+    <use href="#fan" x="309" y="194"/>
+    <use href="#fan" x="326" y="191"/>
+    <use href="#fist" transform="translate(339 171) scale(-1 1)"/>
+    <use href="#fan" x="344" y="193"/>
+    <use href="#fan" x="363" y="190"/>
+    <use href="#fan" x="383" y="196"/>
+    <use href="#arm" transform="translate(398 176) scale(-1 1)"/>
+    <use href="#fan" x="402" y="192"/>
+  </g>
+</svg>
