@@ -14,7 +14,7 @@
 .customer footer { background: var(--color-ink); }
 .catalogue { margin: auto; max-width: 1200px; }
 .banner {
-  background: linear-gradient(90deg,#ff8128 0%,#ff8128 35%,transparent 67%),url('../assets/festival.svg') right 46%/62% auto no-repeat,#ff8128;
+  background: linear-gradient(90deg,#ff8128 0%,#ff8128 44%,transparent 68%),url('../assets/festival.svg') right 46%/62% auto no-repeat,#ff8128;
   border: 3px solid; box-shadow: 5px 5px var(--color-ink);
   padding: clamp(25px,3.4vw,50px) 4%; position: relative; isolation: isolate;
 }
@@ -67,7 +67,7 @@
 }
 .event-card { display: flex; flex-direction: column; }
 .poster { position: relative; overflow: hidden; border-bottom: 3px solid; }
-.poster svg { width: 100%; }
+.poster svg { width: 100%; position: relative; }
 .poster span {
   position: absolute; top: 12px; left: 12px; max-width: 42%; padding: 4px 9px; font-size: 12px;
   font-weight: 800; background: var(--color-ink); color: white; text-overflow: ellipsis; white-space: nowrap; overflow: hidden;
@@ -128,7 +128,7 @@ body:has(.pop[open]) { overflow: hidden; }
   .customer header button { grid-column: 3; }
   .customer .brand { font-size: 32px; }
   .banner { background-size: auto,auto 135%,auto; background-position: center, right -65px center, center; }
-  .banner h1 { font-size: clamp(36px,8.6vw,48px); text-shadow: 2px 2px white; max-width: 60%; }
+  .banner h1 { font-size: clamp(30px,9vw,48px); text-shadow: 2px 2px white; max-width: 72%; }
   .search-row { margin-top: 20px; gap: 10px; }
   .search-input { min-width: 155px; padding: 0 8px; gap: 6px; }
   .search-input input { font-size: 14px; }
@@ -152,4 +152,5 @@ body:has(.pop[open]) { overflow: hidden; }
   .filters { grid-template-columns: minmax(0,1fr); }
   .banner { background-position: center,right -90px center,center; }
   .search-input input { font-size: 13px; }
+  .search-row .search-input { flex-basis: 100%; }
 }
