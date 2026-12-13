@@ -44,6 +44,7 @@ describe('API documentation', () => {
       'POST /api/events/{id}/book', 'GET /api/bookings/me', 'POST /api/bookings/{id}/cancel',
       'GET /api/bookings/{id}/tickets/{ticketNumber}/qr',
       'POST /api/events/{id}/tickets/verify', 'POST /api/events/{id}/tickets/redeem',
+      'GET /api/admin/analytics',
     ];
     const operationIds = new Set<string>();
     for (const entry of expected) {
@@ -95,6 +96,22 @@ describe('API documentation', () => {
       expect(schema.required).not.toContain('pagination');
       expect(schema.properties.pagination.required).toEqual(expect.arrayContaining(['page', 'limit', 'total', 'totalPages']));
     }
+  });
+
+  it('documents the admin dashboard, its filters, permissions and metrics', async () => {
+    const spec = await document();
+    await SwaggerParser.dereference(spec, { resolve: { external: false } });
+    const operation = spec.paths['/api/admin/analytics'].get;
+    expect(operation.responses[403]).toBeDefined();
+    expect(operation.responses[400]).toBeDefined();
+    expect(operation.parameters.map((p: { name: string }) => p.name)).toEqual(expect.arrayContaining([
+      'fromDate', 'toDate', 'category', 'page', 'limit', 'sortBy', 'order',
+    ]));
+    const dashboard = operation.responses[200].content['application/json'].schema;
+    expect(dashboard.required).toEqual(expect.arrayContaining(['summary', 'popularEvents', 'events']));
+    expect(dashboard.properties.summary.required).toEqual(expect.arrayContaining([
+      'ticketsSold', 'revenue', 'occupancyRate', 'cancelledBookings', 'checkedIn', 'attendanceRate',
+    ]));
   });
 
   it('describes PNG downloads, scanner requests and redeemed tickets in history', async () => {
