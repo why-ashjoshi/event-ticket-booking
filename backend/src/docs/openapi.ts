@@ -12,7 +12,14 @@ function body(name: keyof typeof schemas, example: object): API.RequestBodyObjec
 function header(description: string): API.HeaderObject {
   return { description, schema: { type: 'integer', minimum: 0 } };
 }
+const requestHeaders: Record<string, API.HeaderObject> = {
+  'X-Request-Id': {
+    description: 'Server-generated identifier for correlating this response with its request log.',
+    schema: { type: 'string', format: 'uuid' },
+  },
+};
 const rateHeaders = {
+  ...requestHeaders,
   'RateLimit-Limit': header('Maximum requests for the last limit checked.'),
   'RateLimit-Remaining': header('Requests left in that window.'),
   'RateLimit-Reset': header('Seconds until that window resets.'),
@@ -23,6 +30,7 @@ function result(description: string, name: keyof typeof schemas, example?: objec
 }
 
 const errorHeaders: Record<string, API.HeaderObject> = {
+  ...requestHeaders,
   'X-Error-Code': {
     description: 'Stable error identifier for client logic.',
     schema: { type: 'string', enum: Object.keys(errorStatus) },
@@ -195,7 +203,7 @@ export const openapi: API.Document = {
         tags: ['Health'], operationId: 'health', summary: 'Check database connectivity', security: [],
         responses: {
           ...serverErrors,
-          200: { description: 'Healthy. Exempt from rate limits.', content: { 'application/json': { schema: ref('Health') } } },
+          200: { description: 'Healthy. Exempt from rate limits.', headers: requestHeaders, content: { 'application/json': { schema: ref('Health') } } },
         },
       },
     },

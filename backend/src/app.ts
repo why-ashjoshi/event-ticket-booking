@@ -7,12 +7,22 @@ import { createBookingsRouter } from './booking-routes.js';
 import { createDocsRouter } from './docs/router.js';
 import { ApiError, errorHandler, jsonBodyError } from './errors.js';
 import { createEventsRouter } from './events.js';
+import { createLogger, requestLogging } from './logging.js';
 import { rateLimit } from './rate-limit.js';
 import { loadSigningKey } from './tokens.js';
 
-export function createApp(db: DatabaseSync) {
+export function createApp(db: DatabaseSync, log = createLogger()) {
   const app = express();
+  app.use(requestLogging(log));
   app.use(createDocsRouter());
+
+  function mount(prefix: string, router: express.Router) {
+    // Express can restore baseUrl before an error response finishes.
+    app.use(prefix, (_request, response, next) => {
+      response.locals.routePrefix = prefix;
+      next();
+    }, router);
+  }
 
   app.get('/api/health', (_request, response) => {
     db.prepare('SELECT 1').get();
@@ -21,11 +31,11 @@ export function createApp(db: DatabaseSync) {
 
   const signingKey = loadSigningKey();
   app.use('/api', rateLimit(db, 'api'), express.json(), jsonBodyError);
-  app.use('/api/auth', createAuthRouter(db, signingKey));
+  mount('/api/auth', createAuthRouter(db, signingKey));
   app.use(['/api/events', '/api/bookings', '/api/admin'], requireUser(db, signingKey));
-  app.use('/api/admin/analytics', createAnalyticsRouter(db));
-  app.use('/api/events', createEventsRouter(db));
-  app.use('/api/bookings', createBookingsRouter(db));
+  mount('/api/admin/analytics', createAnalyticsRouter(db));
+  mount('/api/events', createEventsRouter(db));
+  mount('/api/bookings', createBookingsRouter(db));
   app.use(() => { throw new ApiError('ROUTE_NOT_FOUND', 'Route not found.'); });
   app.use(errorHandler());
 

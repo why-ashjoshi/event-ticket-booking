@@ -58,6 +58,29 @@ X-Error-Code: INVALID_JSON
 
 The shared Express middleware in `backend/src/errors.ts` sends these responses. When adding a route, throw an `ApiError` with a client-safe message for expected failures. Let unexpected exceptions propagate to the middleware. Run `npm.cmd test -- test/errors.test.ts` from `backend` to check the error contract.
 
+## Trace a request
+
+Every response includes a fresh `X-Request-Id` UUID, even if logging is disabled. The server ignores IDs supplied by clients. Copy the ID from the response headers in Swagger UI or the browser's Network panel and search the server output for that value.
+
+The API writes one JSON object per line to standard output. To see the stream without npm script banners, run `npm.cmd run build` and then `node dist/server.js` from `backend`. A rate-limited login produces a record like this one.
+
+```json
+{"timestamp":"2026-12-13T08:55:46.476Z","event":"http.request","level":"warn","requestId":"3220ef96-60bf-456a-b903-a5783d30dfec","method":"POST","route":"/api/auth/login","status":429,"durationMs":1.05,"errorCode":"RATE_LIMITED"}
+```
+
+Set `LOG_LEVEL` before starting the server. For example, use `$env:LOG_LEVEL = 'warn'` in PowerShell to keep warnings and errors. Use `Remove-Item Env:LOG_LEVEL` to restore the default.
+
+| Level | Records emitted |
+| --- | --- |
+| `info` (default) | Startup, graceful shutdown and all requests |
+| `warn` | HTTP 4xx, interrupted requests and HTTP 5xx |
+| `error` | HTTP 5xx only |
+| `silent` (default in tests) | None |
+
+Invalid levels stop startup. The server writes no log files of its own. Each completed request records its duration in milliseconds and any public `X-Error-Code`. An interrupted response records `http.aborted` with a null status. Timestamps use UTC.
+
+Only server-defined route templates such as `/api/events/:id/book` appear in logs. Unmatched paths and requests rejected before route selection have a null route. The logger omits raw URLs, query values, client headers, IP addresses, request and response bodies, database messages and stack traces. Run `npm.cmd test -- test/logging.test.ts` to check correlation, filtering and privacy.
+
 ## API rate limits
 
 Each counter starts a 60-second window on its first request. Login, registration and purchase requests count toward both the general limit and their own limit. `GET /api/health` is exempt.
@@ -396,5 +419,7 @@ Codex implemented per-ticket QR generation, admin verification and redemption, a
 Codex wrote the admin analytics tests and implemented the aggregate query, filters, ranking, numeric range checks and Swagger documentation. It checked the results in Chrome after QR admission and compared the API with independent totals from 20,000 synthetic bookings across 200 events.
 
 Codex wrote the centralized error handling tests, implemented the shared middleware and error codes, switched authentication tests to real routes and updated Swagger. It reproduced and fixed incorrect HTTP 500 responses for corrupt compressed requests, then checked errors in development and production modes and in Chrome.
+
+Codex wrote the structured logging tests and implemented request IDs, JSON logs, level filtering and OpenAPI response headers. It matched 44 responses to individual log records on a local production-mode server using an in-memory database, including concurrent requests and a rate-limited login.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.
