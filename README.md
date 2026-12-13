@@ -129,6 +129,36 @@ $results.events | Format-Table
 
 All supplied filters must match. Either end of a range can be omitted. An empty query returns the same upcoming events as the listing. No matches returns HTTP 200 with `{"events":[]}`. Blank, repeated or malformed filter values and reversed ranges return HTTP 400 with a field-specific error.
 
+## Paginate and sort results
+
+Send `page` or `limit` to request a page. Omitting both returns the full matching list in the original response format, even when sorting. Each parameter accepts one value.
+
+| Endpoint | `sortBy` choices | Default order |
+| --- | --- | --- |
+| `GET /api/events` and `GET /api/events/search` | `startsAt`, `ticketPrice` | Earliest event first (`startsAt`, `asc`) |
+| `GET /api/bookings/me` | `bookedAt`, `startsAt`, `ticketPrice`, `totalPrice` | Newest booking first (`bookedAt`, `desc`) |
+
+Use `order=asc` or `order=desc`. Equal values are ordered by ID in the same direction. Booking prices reflect the purchase, while `startsAt` uses the current event schedule. Booking history and its totals include only the signed-in buyer's records.
+
+For example, get the five cheapest upcoming events in Pune, then inspect the page metadata.
+
+```powershell
+$url = 'http://localhost:3000/api/events/search?venue=Pune&page=1&limit=5&sortBy=ticketPrice&order=asc'
+$results = Invoke-RestMethod -Uri $url -Headers $headers
+$results.events | Format-Table id, name, ticketPrice, startsAt
+$results.pagination
+```
+
+Pages start at 1. Supplying only `page` requests 10 items. Supplying only `limit` requests page 1. The limit must be a whole number from 1 to 100. Invalid, repeated or unsupported values for these four options return HTTP 400.
+
+If 12 events match the filters, the first page includes this metadata alongside `events`.
+
+```json
+{ "page": 1, "limit": 5, "total": 12, "totalPages": 3 }
+```
+
+Page 3 contains two results. Page 4 returns an empty array with the same totals. If nothing matches, both totals are zero. Each request uses a single database snapshot for its rows and count. New bookings or event changes between requests can shift later pages.
+
 ## Manage an event as an admin
 
 Use the ID returned by the creation example. These commands edit the sample event's venue and add 10 seats.
@@ -239,5 +269,7 @@ Codex wrote nine failing tests for booking retries and implemented the optional 
 Codex wrote the rate limit tests and implemented the Express middleware and SQLite counters. It ran two compiled servers against one database to check simultaneous login requests, separate IP quotas, restart persistence and recovery from a database lock.
 
 Codex wrote the OpenAPI definitions, integrated Swagger UI and added tests for document validity, access requirements and working request and response examples. It also exercised JWT authorization, event creation, checkout, history and cancellation in headless Chrome using an in-memory database.
+
+Codex added optional pagination and sorting to event listing, search and booking history. It wrote tests for stable ordering, filtered counts, buyer isolation and invalid options, updated Swagger UI and verified paginated requests in Chrome.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.

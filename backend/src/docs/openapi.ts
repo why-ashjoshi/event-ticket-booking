@@ -1,5 +1,5 @@
 import type { OpenAPIV3 as API } from 'openapi-types';
-import { defaultLimit, maxLimit, sortColumns } from '../pagination.js';
+import { defaultLimit, listSettings, maxLimit } from '../pagination.js';
 import { limits } from '../rate-limit.js';
 import { credentials, eventExample, positiveInteger, price, ref, schemas, text } from './schemas.js';
 
@@ -71,14 +71,15 @@ const eventId = id('Event ID from the event list.');
 function filter(name: string, description: string, schema = text): API.ParameterObject {
   return { name, in: 'query', description, schema };
 }
-function listParameters(list: keyof typeof sortColumns) {
+function listParameters(list: keyof typeof listSettings) {
+  const { sortBy, order, columns } = listSettings[list];
   return [
     filter('page', 'Page number, starting at 1. Omit both page and limit to return all rows.', positiveInteger),
     filter('limit', 'Items per page. Defaults to ' + defaultLimit + ' when only page is supplied.',
       { ...positiveInteger, maximum: maxLimit }),
-    filter('sortBy', list === 'events' ? 'Defaults to startsAt.' : 'Defaults to bookedAt. Prices reflect the purchase.',
-      { type: 'string', enum: Object.keys(sortColumns[list]) }),
-    filter('order', 'Ties follow ID in the same direction. Defaults to ' + (list === 'events' ? 'asc.' : 'desc.'),
+    filter('sortBy', 'Defaults to ' + sortBy + '.' + (list === 'bookings' ? ' Prices reflect the purchase.' : ''),
+      { type: 'string', enum: Object.keys(columns) }),
+    filter('order', 'Ties follow ID in the same direction. Defaults to ' + order + '.',
       { type: 'string', enum: ['asc', 'desc'] }),
   ];
 }
