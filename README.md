@@ -675,3 +675,5 @@ Codex wrote the admin interface tests, built the event list, shared editor, live
 Codex wrote tests and implemented the waitlist, ticket downloads, scanner, admission workflow and analytics. Chrome checks used a temporary database, local email previews, real generated ticket PNGs and a simulated camera stream. Physical camera hardware was not tested.
 
 During final review, Codex fixed Swagger asset loading in a hidden directory, added tests and a combined startup option, reran both suites and checked the browser workflows. It also prepared screenshots, the [test report](TEST_REPORT.md), this documentation and the local Git bundle.
+
+Following the Codex review, Antigravity re-verified the backend and frontend typechecks, ESLint, builds and all 324 tests, added the [GitHub Actions CI workflow](.github/workflows/ci.yml) and prepared the final Git bundle and GitHub submission steps.
