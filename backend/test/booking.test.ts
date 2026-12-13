@@ -304,6 +304,7 @@ describe('Bookings', () => {
     expect(db.prepare('SELECT * FROM bookings').all()).toEqual([{
       id: response.body.booking.id, user_id: 2, event_id: id, tickets: 2,
       ticket_price_paise: 49995, total_price_paise: 99990, booked_at_ms: Date.parse(now), status: 'confirmed',
+      idempotency_key: null,
     }]);
   });
 

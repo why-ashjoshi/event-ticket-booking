@@ -108,6 +108,7 @@ export function createEventsRouter(db: DatabaseSync) {
   router.post('/:id/book', requireEventId, (request: Request, response: Response) => {
     const { status, ...body } = bookTickets(
       db, response.locals.user.id, response.locals.eventId, request.body?.tickets,
+      request.get('Idempotency-Key'),
     );
     response.status(status).json(body);
   }, bookingWriteError);

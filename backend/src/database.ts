@@ -70,6 +70,14 @@ export function openDatabase(filename = process.env.DATABASE_PATH ?? 'data/event
         PRAGMA user_version = 4;
       `);
     }
+    if (version < 5) {
+      db.exec(`
+        ALTER TABLE bookings ADD COLUMN idempotency_key TEXT;
+        CREATE UNIQUE INDEX bookings_by_request ON bookings(user_id, idempotency_key)
+          WHERE idempotency_key IS NOT NULL;
+        PRAGMA user_version = 5;
+      `);
+    }
     db.exec('COMMIT');
     return db;
   } catch (error) {

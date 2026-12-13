@@ -64,14 +64,38 @@ function allocationFailure(db: DatabaseSync, eventId: number, bookedAt: number) 
   return { status: 409, error: 'Not enough seats are available.' };
 }
 
-export function bookTickets(db: DatabaseSync, userId: number, eventId: number, tickets: unknown) {
+function findPurchase(db: DatabaseSync, userId: number, key: string) {
+  return db.prepare(`
+    SELECT ${bookingFields}, events.seats_available AS seatsAvailable
+    FROM bookings JOIN events ON events.id = bookings.event_id
+    WHERE bookings.user_id = ? AND bookings.idempotency_key = ?
+  `).get(userId, key);
+}
+
+export function bookTickets(
+  db: DatabaseSync, userId: number, eventId: number, tickets: unknown, idempotencyKey?: string,
+) {
   if (typeof tickets !== 'number' || !Number.isSafeInteger(tickets) || tickets < 1) {
     return { status: 400, error: 'tickets must be a positive whole number.' };
   }
+  if (idempotencyKey !== undefined && !/^[A-Za-z0-9._:-]{1,128}$/.test(idempotencyKey)) {
+    return { status: 400, error: 'Idempotency-Key must contain 1–128 letters, digits or . _ : - characters.' };
+  }
 
-  // Acquire the write lock before checking the clock, availability and current price.
+  // Check retries under the same write lock as allocation, even if the event has since sold out.
   db.exec('BEGIN IMMEDIATE');
   try {
+    if (idempotencyKey !== undefined) {
+      const previous = findPurchase(db, userId, idempotencyKey);
+      if (previous) {
+        if (previous.eventId !== eventId || previous.tickets !== tickets) {
+          return { status: 409, error: 'Idempotency-Key already used for a different booking request.' };
+        }
+        const { seatsAvailable, ...booking } = previous;
+        return { status: 200, booking, seatsAvailable };
+      }
+    }
+
     const bookedAt = Date.now();
     const event = db.prepare(`
       UPDATE events SET seats_available = seats_available - ?
@@ -86,10 +110,10 @@ export function bookTickets(db: DatabaseSync, userId: number, eventId: number, t
       return { status: 400, error: 'The booking total is too large.' };
     }
     const booking = db.prepare(`
-      INSERT INTO bookings (user_id, event_id, tickets, ticket_price_paise, booked_at_ms)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO bookings (user_id, event_id, tickets, ticket_price_paise, booked_at_ms, idempotency_key)
+      VALUES (?, ?, ?, ?, ?, ?)
       RETURNING ${bookingFields}
-    `).get(userId, eventId, tickets, price, bookedAt);
+    `).get(userId, eventId, tickets, price, bookedAt, idempotencyKey ?? null);
     if (!booking) throw new Error('Booking insert did not return a record.');
     db.exec('COMMIT');
     return { status: 201, booking, seatsAvailable: event.seats_available };
