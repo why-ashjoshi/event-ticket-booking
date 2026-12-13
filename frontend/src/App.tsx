@@ -2,6 +2,7 @@ import { ArrowUpRight, LogOut, RotateCw } from 'lucide-react'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router'
 import { AccountForm } from './AccountForm'
+import { Customer } from './customer/Customer'
 import { createSession, type Session } from './api/session'
 import { useServiceHealth } from './api/useServiceHealth'
 
@@ -62,9 +63,13 @@ export function App() {
   const service = useServiceHealth()
   const [auth] = useState(createSession)
   const user = useSyncExternalStore(auth.subscribe, auth.snapshot)
-  const { state } = useLocation()
+  const { state, pathname } = useLocation()
   useEffect(() => auth.connect(), [auth])
   const home = user ? '/events' : '/login'
+  const path = pathname.toLowerCase().replace(/\/$/, '')
+  if (user && (path === '/events' || path === '/bookings')) {
+    return <Customer key={user.id} auth={auth} history={path === '/bookings'} />
+  }
   return <div className="layout">
     <header>
       <Link to="/" className="brand" aria-label="eventmaxx home">

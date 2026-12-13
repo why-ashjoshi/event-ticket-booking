@@ -31,10 +31,19 @@ npm.cmd run dev
 Open [eventmaxx](http://localhost:5173). The header checks `/api/health`. Use the refresh button to check again after starting the backend. **API docs** in the footer opens Swagger UI through the same proxy.
 
 1. Choose **Create account**. Enter an email address, a password and the same password again. Only the email and password go to the server. Registration always creates an ordinary user.
-2. Sign in with the prefilled email and your password. The app returns to the requested protected page or opens `/events`. At Part 8.3, these pages show the account and a sign-out control. Event browsing and booking screens are still pending.
+2. Sign in with the prefilled email and your password. The app returns to the requested protected page or opens `/events`.
 3. Reload to restore your session. Visit `/admin/events` as a regular user to see the access restriction. **Sign out** ends the current browser session.
 
 The access token stays in memory. The browser handles the HttpOnly refresh cookie. Protected API requests can refresh once on a 401 and retry once. Where supported, Web Locks serialize cookie updates across tabs and BroadcastChannel signals account changes without sharing tokens.
+
+### Try the customer journey
+
+The catalogue uses real API data. A fresh database starts empty. To try a purchase, use an admin account in Swagger UI to create a future event with available seats. The admin screens are planned for a later phase.
+
+1. **Explore** lists up to 12 upcoming events per page. Search by event name or open **Filters** for venue, exact category, local start and end dates, and minimum and maximum prices in INR. Sort by date or price in either direction. The URL preserves the search, filters, ordering and page.
+2. **Book** opens a review dialog. Select a whole number of tickets and check the estimated total. The receipt shows the booking reference and the actual price recorded by the API. Events that have started, sold out or reserved seats for the waitlist cannot be booked directly.
+3. If the connection drops, use **Retry booking** inside the same dialog. This reuses the original idempotency key. Closing the dialog or reloading ends that attempt. Check **My bookings** before starting another purchase.
+4. **My bookings** lists the signed-in user's purchases and lets them look up a reference. Confirm cancellation to release every ticket in an eligible booking. The cancelled entry remains in history. TanStack Query refreshes the affected lists after changes. Waitlisted groups can receive released seats automatically.
 
 Vite forwards `/api`, `/api-docs` and `/openapi.json` to `http://127.0.0.1:3000` and preserves the browser's Host header for origin checks. If your backend uses another port, set `$env:API_TARGET = 'http://127.0.0.1:3001'` before starting Vite. Keep credentials and signing keys in the backend.
 
@@ -566,5 +575,7 @@ Codex wrote the session tests and implemented short-lived access JWTs, rotating 
 Codex planned the frontend, scaffolded React, TypeScript, Tailwind and the test tooling, and created the initial guest screen and original ticket artwork. It wrote tests for navigation, API failures and retries, then checked mobile and desktop layouts and the same-origin proxy in Chrome. A browser walkthrough led to clearer feedback after a successful recheck and hiding the docs link when the service is unreachable.
 
 I chose the eventmaxx name, palette and retro pixel-art direction. Codex designed the concert scene and ticket interface, wrote the registration, login and session tests and implemented the forms, validation, session renewal, route checks and sign-out. Codex used Chrome and a temporary SQLite database to check browser behavior.
+
+Codex wrote the customer journey tests and implemented the event dashboard, original category illustrations, search, sorting, pagination, checkout, booking history and cancellation. It checked responsive layouts and exercised a lost booking response, reference lookup with a second account and seat restoration in Chrome using temporary test data.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.
