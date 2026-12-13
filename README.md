@@ -24,7 +24,8 @@ With the backend running, open [Swagger UI](http://localhost:3000/api-docs) or d
 2. Execute `POST /api/auth/login` with the same credentials. Copy the `token` value without quotes.
 3. Select **Authorize**, paste just the token, then select **Authorize** and **Close**. Swagger UI adds the `Bearer` prefix. Refreshing the page clears the authorization.
 4. Execute `GET /api/events`. For an empty database, follow the admin promotion instructions below, then create an event under **Administration**.
-5. Under **Bookings**, use the returned event ID to book two tickets. Enter a unique `Idempotency-Key` to try a safe retry. Use the booking ID from `GET /api/bookings/me` to cancel.
+5. Under **Bookings**, use the returned event ID to book two tickets. Enter a unique `Idempotency-Key` to try a safe retry.
+6. Under **Tickets**, enter the numeric booking ID and ticket number 1 or 2 to get a QR image. For a cancellation demo, use an upcoming booking with no redeemed tickets.
 
 **Try it out sends real requests to the running API.** Changes affect its configured database and requests count toward the usual rate limits. Loading the documentation itself uses no API quota.
 
@@ -222,6 +223,50 @@ $match.bookings | Format-Table id, bookingReference, tickets, totalPrice, status
 
 The filter accepts a complete reference in either case and trims surrounding whitespace. A valid reference with no match in your account returns HTTP 200 with an empty list, including when it belongs to another buyer. A malformed, blank or repeated reference returns HTTP 400. Pagination and sorting still apply. The cancellation route continues to use the numeric booking ID.
 
+## Download and check in QR tickets
+
+Each ticket in a booking has its own QR code, so a group can arrive separately. Only the original buyer can download it. Use the numeric booking ID and a ticket number from 1 through the purchased quantity. The API creates each code on its first download and keeps it across restarts. Older bookings work without being rebooked.
+
+The following PowerShell request saves the first ticket in a temporary file. Treat the image and its decoded text as private. Anyone holding a copy can present it for the first admission.
+
+```powershell
+$ticketUrl = "http://localhost:3000/api/bookings/$($purchase.booking.id)/tickets/1/qr"
+$ticketPath = Join-Path $env:TEMP "$($purchase.booking.bookingReference)-1.png"
+Invoke-WebRequest -Uri $ticketUrl -Headers $headers -OutFile $ticketPath
+$ticketPath
+```
+
+The API returns a PNG with `Cache-Control: private, no-store`. The image encodes a booking reference, a ticket number and a random value. A scanner must submit the complete decoded text. The code contains no email or login token.
+
+### Check a ticket as an admin
+
+Use a local QR reader to decode the image. In Swagger UI, authorize as an admin, select the event ID for the entrance and replace the example `code` with the scanned text. The PowerShell equivalent below uses the demo account promoted earlier.
+
+```powershell
+$scan = @{ code = (Read-Host 'Paste the full text from the QR reader') } | ConvertTo-Json
+$check = Invoke-RestMethod -Method Post -Uri "$eventUrl/tickets/verify" -Headers $headers -ContentType 'application/json' -Body $scan
+$check.ticket
+```
+
+Verification leaves the ticket unused. The default admission window opens two hours before the current event start and closes exactly six hours after the start. The opening and closing offsets live in `backend/src/tickets.ts`. For an early scan, verification returns `canRedeem: false`. The example event scheduled for tomorrow will be too early for admission. To try immediate redemption, create a separate test event starting in one hour and book it.
+
+**Admit one person only after a successful redemption.** The following operation records the admin and timestamp, and prevents cancellation of the entire booking. Use a separate booking if you also want to try cancellation.
+
+```powershell
+if ($check.ticket.canRedeem) {
+  $entry = Invoke-RestMethod -Method Post -Uri "$eventUrl/tickets/redeem" -Headers $headers -ContentType 'application/json' -Body $scan
+  $entry.ticket
+}
+```
+
+| Endpoint | Who can use it | Success |
+| --- | --- | --- |
+| `GET /api/bookings/:id/tickets/:ticketNumber/qr` | Buyer | 200 with the individual ticket PNG |
+| `POST /api/events/:id/tickets/verify` | Admin | 200 with event ID, booking reference, ticket number, quantity, eligibility and a null redemption time |
+| `POST /api/events/:id/tickets/redeem` | Admin | 200 with the redeemed ticket and UTC `redeemedAt` timestamp |
+
+Invalid input returns 400. Authentication is required, and non-admin scans return 403. A ticket missing from the buyer's booking or a code that does not match the selected event returns 404. Cancelled, redeemed and closed tickets return 409, as does early redemption. Concurrent redemptions can succeed only once. Ticket scans never change seat availability.
+
 ## View and cancel your bookings
 
 Use the same account and purchase from the example above. The cancellation URL takes the booking ID. Use the event ID only when booking tickets.
@@ -229,13 +274,13 @@ Use the same account and purchase from the example above. The cancellation URL t
 ```powershell
 $bookingsUrl = 'http://localhost:3000/api/bookings'
 $history = Invoke-RestMethod -Uri "$bookingsUrl/me" -Headers $headers
-$history.bookings | Format-Table id, bookingReference, eventId, tickets, totalPrice, status, canCancel
+$history.bookings | Format-Table id, bookingReference, eventId, tickets, totalPrice, status, redeemedTickets, canCancel
 $result = Invoke-RestMethod -Method Post -Uri "$bookingsUrl/$($purchase.booking.id)/cancel" -Headers $headers
 $result.booking
 $result.seatsAvailable
 ```
 
-`GET /api/bookings/me` returns the signed-in user's bookings, newest first. Each entry includes the price paid, current event details in `event`, and a boolean `canCancel`. Past and cancelled bookings stay visible. An account with no purchases gets an empty `bookings` array.
+`GET /api/bookings/me` returns the signed-in user's bookings, newest first. Each entry includes the price paid, current event details in `event`, the ticket numbers already admitted in `redeemedTickets`, and a boolean `canCancel`. Past and cancelled bookings stay visible. An account with no purchases gets an empty `bookings` array.
 
 `POST /api/bookings/:id/cancel` marks the booking as `cancelled` and returns its tickets to the event in one transaction. In this example, availability rises from 58 to 60. The server checks the current start time on every cancellation. Only the original buyer can cancel, even if another account has admin access.
 
@@ -245,7 +290,7 @@ $result.seatsAvailable
 | 400 | The booking ID is invalid. |
 | 401 | A valid login token is required. |
 | 404 | The booking is missing or belongs to another account. |
-| 409 | The booking was already cancelled or the event has started. |
+| 409 | The booking was already cancelled, a ticket was redeemed or the event has started. |
 
 ## Verify a change
 
@@ -287,5 +332,7 @@ Codex wrote the OpenAPI definitions, integrated Swagger UI and added tests for d
 Codex added optional pagination and sorting to event listing, search and booking history. It wrote tests for stable ordering, filtered counts, buyer isolation and invalid options, updated Swagger UI and verified paginated requests in Chrome.
 
 Codex implemented booking references, buyer-specific lookup and a database upgrade for earlier purchases. It tested collisions, rollback, retries, cancellation and Swagger UI, and verified that 2,503 existing bookings retained their original data and received distinct references in a temporary database.
+
+Codex implemented per-ticket QR generation, admin verification and redemption, and the cancellation checks. Tests decoded actual PNGs. Codex also exercised Swagger UI in Chrome and ran two API servers against one temporary database to check simultaneous scans and cancellation races.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.

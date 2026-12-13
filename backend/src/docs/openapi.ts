@@ -90,7 +90,7 @@ function checkIn(action: 'verify' | 'redeem'): API.OperationObject {
       400: error('Invalid event ID or scanned code.', 'Provide the full scanned ticket code.'),
       404: error('Ticket not found for this event.'),
       409: error('Cancelled, already used, closed or too early to redeem.', 'Ticket already redeemed.'),
-      500: bookingWrite[500],
+      500: error('Could not process the ticket.'),
     },
   };
 }
@@ -279,7 +279,7 @@ export const openapi: API.Document = {
           400: error('Invalid booking ID or ticket number.', 'Invalid ticket number.'),
           404: error('Ticket not found.'),
           409: error('Booking cancelled, ticket already used or check-in closed.', 'Booking cancelled.'),
-          500: bookingWrite[500],
+          500: error('Could not process the ticket.'),
         },
       },
     },

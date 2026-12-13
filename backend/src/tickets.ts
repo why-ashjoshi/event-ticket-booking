@@ -13,7 +13,7 @@ function unavailable(status: unknown, redeemedAt: unknown, start: number, now: n
 }
 
 // Issue only the requested ticket, including for bookings made before QR support.
-export function ticketCode(db: DatabaseSync, userId: number, bookingId: number, number: number) {
+export function ticketCode(db: DatabaseSync, userId: number, bookingId: number, ticketNumber: number) {
   db.exec('BEGIN IMMEDIATE');
   try {
     const row = db.prepare(`
@@ -21,16 +21,16 @@ export function ticketCode(db: DatabaseSync, userId: number, bookingId: number, 
       FROM bookings b JOIN events e ON e.id = b.event_id
       LEFT JOIN tickets t ON t.booking_id = b.id AND t.ticket_number = ?
       WHERE b.id = ? AND b.user_id = ? AND b.tickets >= ?
-    `).get(number, bookingId, userId, number);
+    `).get(ticketNumber, bookingId, userId, ticketNumber);
     if (!row) return { status: 404, error: 'Ticket not found.' };
     const error = unavailable(row.status, row.redeemed_at_ms, Number(row.starts_at_ms), Date.now());
     if (error) return { status: 409, error };
-    const label = row.booking_reference + '-' + number;
+    const label = row.booking_reference + '-' + ticketNumber;
     let code = row.code;
     if (typeof code !== 'string') {
-      code = `ET1:${row.booking_reference}:${number}:${randomBytes(24).toString('base64url')}`;
+      code = `ET1:${row.booking_reference}:${ticketNumber}:${randomBytes(24).toString('base64url')}`;
       db.prepare('INSERT INTO tickets (booking_id, ticket_number, code) VALUES (?, ?, ?)')
-        .run(bookingId, number, code);
+        .run(bookingId, ticketNumber, code);
     }
     db.exec('COMMIT');
     return { status: 200, code, label };
@@ -41,8 +41,8 @@ export function ticketCode(db: DatabaseSync, userId: number, bookingId: number, 
 
 function validCode(code: unknown): code is string {
   if (typeof code !== 'string' || code.length > 80) return false;
-  const [version, reference, number, token, extra] = code.split(':');
-  return version === 'ET1' && referenceFormat.test(reference) && /^[1-9]\d{0,15}$/.test(number)
+  const [version, reference, ticketNumber, token, extra] = code.split(':');
+  return version === 'ET1' && referenceFormat.test(reference) && /^[1-9]\d{0,15}$/.test(ticketNumber)
     && /^[A-Za-z0-9_-]{32}$/.test(token) && extra === undefined;
 }
 

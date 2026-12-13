@@ -8,13 +8,18 @@ import { ticketCode } from './tickets.js';
 
 const SQLITE_BUSY = 5;
 
-export const bookingWriteError: ErrorRequestHandler = (error, _request, response, next) => {
-  if (response.headersSent) return next(error);
-  if (error?.errcode === SQLITE_BUSY) {
-    return response.status(503).json({ error: 'The booking system is busy. Please try again.' });
-  }
-  response.status(500).json({ error: 'Could not save the booking.' });
-};
+function operationError(message: string): ErrorRequestHandler {
+  return (error, _request, response, next) => {
+    if (response.headersSent) return next(error);
+    if (error?.errcode === SQLITE_BUSY) {
+      return response.status(503).json({ error: 'The booking system is busy. Please try again.' });
+    }
+    response.status(500).json({ error: message });
+  };
+}
+
+export const bookingWriteError = operationError('Could not save the booking.');
+export const ticketError = operationError('Could not process the ticket.');
 
 export function createBookingsRouter(db: DatabaseSync) {
   const router = Router();
@@ -42,15 +47,15 @@ export function createBookingsRouter(db: DatabaseSync) {
 
   router.get('/:id/tickets/:ticketNumber/qr', async (request: Request, response: Response) => {
     response.set('Cache-Control', 'private, no-store');
-    const number = Number(request.params.ticketNumber);
-    if (!Number.isSafeInteger(number) || number <= 0 || String(number) !== request.params.ticketNumber) {
+    const ticketNumber = Number(request.params.ticketNumber);
+    if (!Number.isSafeInteger(ticketNumber) || ticketNumber <= 0 || String(ticketNumber) !== request.params.ticketNumber) {
       return response.status(400).json({ error: 'Invalid ticket number.' });
     }
-    const result = ticketCode(db, response.locals.user.id, response.locals.bookingId, number);
+    const result = ticketCode(db, response.locals.user.id, response.locals.bookingId, ticketNumber);
     if (result.error !== undefined) return response.status(result.status).json({ error: result.error });
     const png = await QRCode.toBuffer(result.code, { type: 'png', errorCorrectionLevel: 'M', scale: 8, margin: 4 });
     response.set('Content-Disposition', 'inline; filename="' + result.label + '.png"').type('png').send(png);
-  }, bookingWriteError);
+  }, ticketError);
 
   router.post('/:id/cancel', (request: Request, response: Response) => {
     const { status, ...body } = cancelBooking(db, response.locals.user.id, response.locals.bookingId);

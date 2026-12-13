@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { requireAdmin } from './authentication.js';
-import { bookingWriteError } from './booking-routes.js';
+import { bookingWriteError, ticketError } from './booking-routes.js';
 import { bookTickets } from './bookings.js';
 import { noFilters, parseFilters, validateEvent } from './event-input.js';
 import { parseListOptions, readList } from './pagination.js';
@@ -121,7 +121,7 @@ export function createEventsRouter(db: DatabaseSync) {
         db, response.locals.eventId, request.body?.code, action === 'redeem' ? response.locals.user.id : undefined,
       );
       response.set('Cache-Control', 'no-store').status(status).json(body);
-    }, bookingWriteError);
+    }, ticketError);
   }
 
   router.post('/:id/add-seats', requireAdmin, requireEventId, (request, response) => {
