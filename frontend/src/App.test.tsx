@@ -56,6 +56,15 @@ describe('Booking service connection', () => {
     expect(screen.getByRole('link', { name: /API docs/i })).toHaveAttribute('href', '/api-docs')
   })
 
+  it('confirms a successful manual recheck even if the API was already connected', async () => {
+    const user = userEvent.setup()
+    visit('/login')
+    await screen.findByText('API connected')
+    await user.click(screen.getByRole('button', { name: 'Check connection' }))
+    expect(await screen.findByText(/connection verified at/i)).toBeVisible()
+    expect(get).toHaveBeenCalledTimes(2)
+  })
+
   it.each([
     ['network failure', async () => { throw new TypeError('private diagnostic') }],
     ['unhealthy service', async () => Response.json({ status: 'ok' }, { status: 503 })],
@@ -66,6 +75,7 @@ describe('Booking service connection', () => {
     get.mockImplementationOnce(fail)
     visit('/login')
     expect(await screen.findByText(/API unavailable/i)).toBeVisible()
+    expect(screen.queryByRole('link', { name: /API docs/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/private diagnostic/)).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /retry/i }))
     expect(await screen.findByText(/API connected/i)).toBeVisible()
