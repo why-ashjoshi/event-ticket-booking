@@ -6,6 +6,13 @@ type Level = Exclude<keyof typeof priority, 'silent'>;
 type Entry =
   | { event: 'server.started'; port: number; level: 'info' }
   | { event: 'server.stopped'; level: 'info' }
+  | { event: 'email.worker_error'; level: 'error' }
+  | {
+      event: 'email.sent' | 'email.previewed' | 'email.retry' | 'email.failed';
+      level: Level;
+      jobId: number;
+      attempt: number;
+    }
   | {
       event: 'http.request' | 'http.aborted';
       level: Level;
