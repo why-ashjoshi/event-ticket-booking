@@ -15,6 +15,9 @@ function setup(path: string, restore = () => new Response(null, { status: 401 })
   const login = vi.fn(() => Response.json(session))
   const logout = vi.fn(() => new Response(null, { status: 204 }))
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.startsWith('/api/events')) return Response.json({
+      events: [], pagination: { page: 1, total: 0, totalPages: 0 },
+    })
     switch (url) {
       case '/api/health': return Response.json({ status: 'ok' })
       case '/api/auth/login': return login()
