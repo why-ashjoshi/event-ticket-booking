@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 630" fill="none">
+  <defs>
+    <path id="ticket" d="M20 0H328Q348 0 348 20V343a17 17 0 0 0 0 34v83q0 20-20 20H20Q0 480 0 460V377a17 17 0 0 0 0-34V20Q0 0 20 0Z"/>
+    <clipPath id="cut"><use href="#ticket"/></clipPath>
+    <filter id="shadow" x="-40%" y="-30%" width="180%" height="180%">
+      <feDropShadow dx="1" dy="16" stdDeviation="14" flood-color="#092b32" flood-opacity=".19"/>
+    </filter>
+    <pattern id="bars" width="41" height="63" patternUnits="userSpaceOnUse">
+      <path fill="#103339" d="M0 0h3v63H0zM6 0h1v63H6zM10 0h5v63h-5zM18 0h2v63h-2zM24 0h1v63h-1zM27 0h4v63h-4zM33 0h2v63h-2zM39 0h1v63h-1z"/>
+    </pattern>
+    <pattern id="dots" width="6" height="6" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#103339" opacity=".23"/>
+    </pattern>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#00685e"/><stop offset="1" stop-color="#36bfa2"/>
+    </linearGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#ffdf70"/><stop offset="1" stop-color="#ff8360"/>
+    </linearGradient>
+    <path id="spark" d="M0-22Q2-2 17 0 2 2 0 22-2 2-17 0-2-2 0-22Z"/>
+    <path id="fan" d="M-28 46q2-21 10-25l11-5v-5c-13-8-10-32 6-32s20 23 8 32v5l11 5q10 4 11 25Z"/>
+    <path id="arm" d="M-7 0-4-43-10-77-14-85-13-96q2-3 3 3l2 4 2-15q2-4 3 0l-1 11 3-13q3-3 3 1l-2 13 4-10q2-2 2 2l-3 14 6-5q4-1 1 3l-10 12 8 29L9 0Z"/>
+    <g id="people">
+      <use href="#fan" x="4" y="6"/><use href="#fan" x="45" y="14"/>
+      <use href="#fan" x="83" y="3"/><use href="#fan" x="121" y="10"/>
+      <use href="#fan" x="160" y="0"/><use href="#fan" x="205" y="9"/>
+      <use href="#fan" x="243" y="5"/><use href="#fan" x="280" y="11"/>
+      <use href="#fan" x="320" y="-2"/><use href="#fan" x="353" y="14"/>
+    </g>
+  </defs>
+
+  <circle cx="324" cy="315" r="266" fill="#dfefe6"/>
+  <circle cx="324" cy="315" r="289" stroke="#a0c9b8" stroke-dasharray="4 7"/>
+  <g transform="translate(113 75) rotate(-14 174 240)" filter="url(#shadow)">
+    <use href="#ticket" fill="#ffd364"/>
+    <g clip-path="url(#cut)">
+      <path d="M0 82H348V355H0Z" fill="#ffb84b"/>
+      <path d="M0 82H348V355H0Z" fill="url(#dots)"/>
+      <path stroke="#123333" stroke-width="2" stroke-dasharray="6 6" d="M22 360H326"/>
+      <path d="M-12 100 138 300-20 178M-30 224l150 98L0 293" fill="#ffdb70"/>
+      <use href="#spark" transform="translate(44 42)" fill="#163839"/>
+      <text x="73" y="49" font-family="Arial,sans-serif" fill="#163839" font-size="20" font-weight="bold" letter-spacing="3">FRONTROW</text>
+      <path fill="url(#bars)" d="M26 392H320V451H26z"/>
+    </g>
+  </g>
+
+  <g transform="translate(193 70) rotate(11 174 240)" filter="url(#shadow)">
+    <use href="#ticket" fill="#fffdf4"/>
+    <g clip-path="url(#cut)">
+      <path d="M0 0H348V360H0Z" fill="url(#sky)"/>
+      <circle cx="169" cy="231" r="129" fill="url(#sun)"/>
+      <path d="M16 360 2 119l164 214L340 96 324 360" fill="#fffccc" opacity=".16"/>
+      <path d="M-20 207 358 139M0 232l368-25M0 172l305-66" stroke="#fff6c5" opacity=".45"/>
+      <path d="M0 174 35 158 70 168 126 217 213 205 308 142 348 135V360H0Z" fill="#399c87"/>
+      <path d="M0 160q36 6 61 40l57 28 82 12 38-38 60-23 50-18v190H0" fill="#037064"/>
+      <path d="M0 169q36 6 61 40l57 28 82 12 38-38 60-23 50-18v190H0" fill="url(#dots)"/>
+      <path d="M0 234 46 99l5 1-26 133M0 243 131 120l2 2L29 247M321 265 280 85l4-2 64 171M348 248 240 135l-3 3 86 126" fill="#fff2b2" opacity=".55"/>
+      <g font-family="Arial,sans-serif" fill="#fffdf4">
+        <text x="26" y="43" font-size="15" font-weight="bold" letter-spacing="3">FRONTROW</text>
+        <text x="324" y="43" text-anchor="end" font-size="13" letter-spacing="1.5">Nº 0081</text>
+        <path d="M26 60H322" stroke="#fffdf4" opacity=".55"/>
+        <use href="#spark" transform="translate(64 101) scale(.7)"/>
+        <use href="#spark" transform="translate(245 91) scale(.45)"/>
+        <use href="#spark" transform="translate(302 123) scale(.68)"/>
+        <circle cx="110" cy="97" r="2"/><circle cx="30" cy="135" r="2.2"/>
+        <circle cx="86" cy="132" r="1.8"/><circle cx="215" cy="81" r="2.3"/>
+      </g>
+
+      <!-- A festival stage, its lighting truss and speaker stacks. -->
+      <g fill="#103339" stroke="#103339">
+        <path d="M78 236V187L168 139 261 187V236" stroke-width="5"/>
+        <path d="M79 183 168 136 261 183M82 198l86-46 89 46" stroke="#ffcb69" stroke-width="2"/>
+        <path d="M88 200h161v81H88z" fill="#f99b54"/>
+        <path d="M94 200h149v62H94z" fill="#ffdc7a"/>
+        <path d="M101 200h57l-47 64H98ZM233 200h-39l31 64h12Z" stroke="none" fill="#fff6b7"/>
+        <path d="M99 203H238M98 210H239" stroke-width="3"/>
+        <path d="M94 227H82V187H94ZM255 227H243V187H255Z"/>
+        <path d="M64 213h33v54H64zM240 213h33v54h-33z"/>
+        <path d="M73 217h18m-18 7h18m-18 7h18m155-14h18m-18 7h18m-18 7h18" stroke="#418170" stroke-width="2"/>
+        <path d="M153 260v-21q-3-11 5-12l3-2a7 7 0 1 1 9 0l4 3 11-7 7-14 4 1-6 18-15 11 3 23zM133 249h69v12h-69z"/>
+      </g>
+      <g fill="#135350">
+        <use href="#people" transform="translate(0 258)"/>
+        <use href="#arm" transform="translate(28 252) rotate(-17) scale(.65)"/>
+        <use href="#arm" transform="translate(114 264) rotate(11) scale(.63)"/>
+        <use href="#arm" transform="translate(224 269) rotate(-4) scale(.65)"/>
+        <use href="#arm" transform="translate(304 255) rotate(20) scale(.8)"/>
+      </g>
+      <g fill="#0c3038">
+        <path d="M0 282Q152 258 348 279V360H0Z"/>
+        <use href="#people" transform="translate(22 281)"/>
+        <use href="#arm" transform="translate(50 290) rotate(-12) scale(.91)"/>
+        <use href="#arm" transform="translate(98 288) rotate(19) scale(.8)"/>
+        <use href="#arm" transform="translate(185 292) rotate(11) scale(.68)"/>
+        <use href="#arm" transform="translate(306 298) rotate(-21) scale(1.08)"/>
+        <use href="#arm" transform="translate(326 296) rotate(16) scale(.96)"/>
+      </g>
+      <path fill="#ffdf71" d="M32 317h4v8h-4zM40 311h4v20h-4zM48 305h4v32h-4zM56 312h4v18h-4zM64 316h4v10h-4z"/>
+      <text font-family="Arial,sans-serif" fill="#fffdf4" font-weight="bold" font-size="24" letter-spacing="6" x="320" y="330" text-anchor="end">ADMIT ONE</text>
+      <path d="M28 388H318V444H28z" fill="url(#bars)"/>
+      <text font-family="monospace" fill="#103339" font-size="10" letter-spacing="4.5" x="174" y="463" text-anchor="middle">FRONTROW • LIVE PASS</text>
+    </g>
+  </g>
+  <g fill="#007768">
+    <use href="#spark" transform="translate(66 98) scale(1.35)"/>
+    <use href="#spark" transform="translate(559 529) scale(1.45)"/>
+    <use href="#spark" transform="translate(60 477) scale(.65)"/>
+  </g>
+  <g stroke="#007768" stroke-width="6" stroke-linecap="round">
+    <path d="m539 87 24-24m-39 8 9-28m25 62 30-9"/>
+  </g>
+  <use href="#spark" transform="translate(594 492) scale(.7)" fill="#efa52e"/>
+  <use href="#spark" transform="translate(99 60) scale(.65)" fill="#efa52e"/>
+</svg>
