@@ -64,7 +64,7 @@ export const schemas = {
   SeatAddition: object({ seats: positiveInteger }),
   TicketRequest: object({ tickets: positiveInteger }),
   Booking: object(booking),
-  BookingResult: object({ booking: ref('Booking'), seatsAvailable: { ...seats, example: 48 } }),
+  BookingResult: object({ booking: ref('Booking'), seatsAvailable: { ...seats, example: 58 } }),
   HistoryEntry: object({ ...booking, event: object(eventDetails), canCancel: { type: 'boolean' } }),
   BookingHistory: object({ bookings: { type: 'array', items: ref('HistoryEntry') } }),
 } satisfies Record<string, API.SchemaObject>;

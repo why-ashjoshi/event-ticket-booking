@@ -16,6 +16,20 @@ The server opens the database at `backend/data/events.sqlite` when started from 
 
 Set `DATABASE_PATH` to choose a different database file and `PORT` to choose a different port. Data files are excluded from Git. Stop the server with Ctrl+C.
 
+## Explore the API with Swagger UI
+
+With the backend running, open [Swagger UI](http://localhost:3000/api-docs) or download the [OpenAPI 3.0.3 document](http://localhost:3000/openapi.json). Substitute your port if you changed `PORT`. The server hosts the UI assets and the specification locally.
+
+1. Under **Authentication**, expand `POST /api/auth/register`, choose **Try it out**, enter test credentials and select **Execute**. Skip this step if you already have an account.
+2. Execute `POST /api/auth/login` with the same credentials. Copy the `token` value without quotes.
+3. Select **Authorize**, paste just the token, then select **Authorize** and **Close**. Swagger UI adds the `Bearer` prefix. Refreshing the page clears the authorization.
+4. Execute `GET /api/events`. For an empty database, follow the admin promotion instructions below, then create an event under **Administration**.
+5. Under **Bookings**, use the returned event ID to book two tickets. Enter a unique `Idempotency-Key` to try a safe retry. Use the booking ID from `GET /api/bookings/me` to cancel.
+
+**Try it out sends real requests to the running API.** Changes affect its configured database and requests count toward the usual rate limits. Loading the documentation itself uses no API quota.
+
+When changing a route, update its definition in `backend/src/docs/openapi.ts` and the shared schemas in `backend/src/docs/schemas.ts`. Run `npm.cmd test -- test/openapi.test.ts` from `backend` to validate the specification and exercise the sample requests against an isolated database.
+
 ## API rate limits
 
 Each counter starts a 60-second window on its first request. Login, registration and purchase requests count toward both the general limit and their own limit. `GET /api/health` is exempt.
@@ -223,5 +237,7 @@ Codex wrote the booking history and cancellation tests and implemented both endp
 Codex wrote nine failing tests for booking retries and implemented the optional `Idempotency-Key` header and database migration. It verified that an existing booking survived the upgrade and that 20 pairs of simultaneous requests across two servers produced exactly 20 bookings.
 
 Codex wrote the rate limit tests and implemented the Express middleware and SQLite counters. It ran two compiled servers against one database to check simultaneous login requests, separate IP quotas, restart persistence and recovery from a database lock.
+
+Codex wrote the OpenAPI definitions, integrated Swagger UI and added tests for document validity, access requirements and working request and response examples. It also exercised JWT authorization, event creation, checkout, history and cancellation in headless Chrome using an in-memory database.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.

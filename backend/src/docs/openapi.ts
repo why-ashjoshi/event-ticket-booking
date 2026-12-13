@@ -48,6 +48,20 @@ const bookingWrite = { ...signedIn, 500: error('Could not save the booking.') };
 const invalidCredentials = error('Invalid email or blank password.', 'Enter a valid email address.');
 const upcoming = result('Upcoming events, ordered by start time and then ID. Includes sold-out events.', 'EventList');
 
+// Follow one checkout through the same sequence as the README.
+const created = { ...eventExample, id: 7, startsAt: '2035-05-21T13:00:00.000Z' };
+const edit = { venue: 'Pune Concert Hall' };
+const updated = { ...created, ...edit };
+const addition = { seats: 10 };
+const expanded = { ...updated, seatsAvailable: updated.seatsAvailable + addition.seats };
+const order = { tickets: 2 };
+const booking = {
+  id: 12, userId: 1, eventId: created.id, ...order, ticketPrice: created.ticketPrice,
+  totalPrice: created.ticketPrice * order.tickets, bookedAt: '2035-05-15T10:00:00.000Z', status: 'confirmed',
+};
+const purchase = { booking, seatsAvailable: expanded.seatsAvailable - order.tickets };
+const cancellation = { booking: { ...booking, status: 'cancelled' }, seatsAvailable: expanded.seatsAvailable };
+
 function id(description: string): API.ParameterObject {
   return { name: 'id', in: 'path', required: true, description, schema: positiveInteger };
 }
@@ -131,7 +145,7 @@ export const openapi: API.Document = {
         tags: ['Administration'], operationId: 'createEvent', summary: 'Create an event',
         requestBody: body('NewEvent', eventExample),
         responses: {
-          ...admin, 201: result('Created event with its generated ID.', 'EventResult'),
+          ...admin, 201: result('Created event with its generated ID.', 'EventResult', { event: created }),
           400: error('Invalid or missing event fields.', 'name must be a non-empty string.'),
           409: error('This event code already exists.'),
         },
@@ -152,9 +166,9 @@ export const openapi: API.Document = {
       put: {
         tags: ['Administration'], operationId: 'updateEvent', summary: 'Edit event details',
         description: 'Omitted fields keep their values. Use add-seats to increase availability.',
-        parameters: [eventId], requestBody: body('EventChanges', { venue: 'Pune Concert Hall' }),
+        parameters: [eventId], requestBody: body('EventChanges', edit),
         responses: {
-          ...eventAdmin, 200: result('Updated event.', 'EventResult'),
+          ...eventAdmin, 200: result('Updated event.', 'EventResult', { event: updated }),
           409: error('Duplicate event code or changed availability.', 'This event code already exists.'),
         },
       },
@@ -170,9 +184,9 @@ export const openapi: API.Document = {
     '/api/events/{id}/add-seats': {
       post: {
         tags: ['Administration'], operationId: 'addSeats', summary: 'Increase available seats',
-        parameters: [eventId], requestBody: body('SeatAddition', { seats: 10 }),
+        parameters: [eventId], requestBody: body('SeatAddition', addition),
         responses: {
-          ...eventAdmin, 200: result('Event with updated capacity.', 'EventResult'),
+          ...eventAdmin, 200: result('Event with updated capacity.', 'EventResult', { event: expanded }),
           400: error('Invalid event ID, seat increment or capacity.', 'seats must be a positive whole number.'),
         },
       },
@@ -181,11 +195,11 @@ export const openapi: API.Document = {
       post: {
         tags: ['Bookings'], operationId: 'bookTickets', summary: 'Book tickets',
         description: 'Limit of ' + limits.booking + ' attempts per buyer per minute across events, including retries. Only a successful booking saves the key.',
-        parameters: [eventId, checkoutKey], requestBody: body('TicketRequest', { tickets: 2 }),
+        parameters: [eventId, checkoutKey], requestBody: body('TicketRequest', order),
         responses: {
           ...bookingWrite,
-          201: result('Confirmed booking and remaining availability.', 'BookingResult'),
-          200: result('Retry. The original price and ID are preserved. Status and availability are current.', 'BookingResult'),
+          201: result('Confirmed booking and remaining availability.', 'BookingResult', purchase),
+          200: result('Retry. The original price and ID are preserved. Status and availability are current.', 'BookingResult', purchase),
           400: error('Invalid ID, quantity, key or total.', 'tickets must be a positive whole number.'),
           404: error('Event not found.'),
           409: error('Event started, too few seats or a conflicting key.', 'Not enough seats are available.'),
@@ -205,7 +219,7 @@ export const openapi: API.Document = {
         tags: ['Bookings'], operationId: 'cancelBooking', summary: 'Cancel my booking before the event starts',
         parameters: [id('Booking ID from GET /api/bookings/me.')],
         responses: {
-          ...bookingWrite, 200: result('Booking cancelled and seats restored.', 'BookingResult'),
+          ...bookingWrite, 200: result('Booking cancelled and seats restored.', 'BookingResult', cancellation),
           400: error('Invalid booking ID.'), 404: error('Booking missing or owned by another user.', 'Booking not found.'),
           409: error('Already cancelled, event started or seats cannot be restored.', 'Booking already cancelled.'),
         },
