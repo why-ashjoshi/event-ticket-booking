@@ -18,7 +18,7 @@ export class ServiceError extends Error {
   constructor(readonly status: number, message: string, readonly wait: number) { super(message) }
 }
 
-export async function api<T>(auth: Session, path: string, init: RequestInit = {}): Promise<T> {
+export async function responseFor(auth: Session, path: string, init: RequestInit = {}) {
   const timeout = AbortSignal.timeout(15000)
   const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout
   const response = await auth.request(path, { ...init, signal, cache: 'no-store' })
@@ -29,6 +29,11 @@ export async function api<T>(auth: Session, path: string, init: RequestInit = {}
       ? body.error : 'Couldn’t reach the booking service.'
     throw new ServiceError(response.status, message, Number.isSafeInteger(wait) && wait > 0 ? wait : 0)
   }
+  return response
+}
+
+export async function api<T>(auth: Session, path: string, init: RequestInit = {}): Promise<T> {
+  const response = await responseFor(auth, path, init)
   return response.json()
 }
 
