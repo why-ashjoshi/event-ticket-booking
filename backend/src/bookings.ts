@@ -1,18 +1,20 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { allocateReference } from './booking-reference.js';
 import { readList, type ListOptions } from './pagination.js';
 
 const bookingFields = `
-  bookings.id AS id, user_id AS userId, event_id AS eventId, tickets,
+  bookings.id AS id, booking_reference AS bookingReference, user_id AS userId, event_id AS eventId, tickets,
   ticket_price_paise / 100.0 AS ticketPrice, total_price_paise / 100.0 AS totalPrice,
   strftime('%Y-%m-%dT%H:%M:%fZ', booked_at_ms / 1000.0, 'unixepoch') AS bookedAt, status
 `;
 
-export function listBookings(db: DatabaseSync, userId: number, options: ListOptions) {
+export function listBookings(db: DatabaseSync, userId: number, options: ListOptions, reference?: string) {
   const now = Date.now();
   const { rows, pagination } = readList(db, options, {
     fields: `${bookingFields}, event_code AS eventCode, name, venue, category, starts_at_ms AS start`,
-    source: 'FROM bookings JOIN events ON events.id = bookings.event_id WHERE user_id = :userId',
-    bindings: { userId },
+    source: 'FROM bookings JOIN events ON events.id = bookings.event_id WHERE user_id = :userId'
+      + (reference ? ' AND booking_reference = :reference' : ''),
+    bindings: reference ? { userId, reference } : { userId },
   });
   const bookings = rows.map(({ eventCode, name, venue, category, start, ...booking }) => ({
     ...booking,
@@ -109,11 +111,12 @@ export function bookTickets(
     if (!Number.isSafeInteger(price * tickets)) {
       return { status: 400, error: 'The booking total is too large.' };
     }
+    const reference = allocateReference(db);
     const booking = db.prepare(`
-      INSERT INTO bookings (user_id, event_id, tickets, ticket_price_paise, booked_at_ms, idempotency_key)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO bookings (user_id, event_id, tickets, ticket_price_paise, booked_at_ms, idempotency_key, booking_reference)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
       RETURNING ${bookingFields}
-    `).get(userId, eventId, tickets, price, bookedAt, idempotencyKey ?? null);
+    `).get(userId, eventId, tickets, price, bookedAt, idempotencyKey ?? null, reference);
     if (!booking) throw new Error('Booking insert did not return a record.');
     db.exec('COMMIT');
     return { status: 201, booking, seatsAvailable: event.seats_available };

@@ -1,7 +1,7 @@
 import type { OpenAPIV3 as API } from 'openapi-types';
 import { defaultLimit, listSettings, maxLimit } from '../pagination.js';
 import { limits } from '../rate-limit.js';
-import { credentials, eventExample, positiveInteger, price, ref, schemas, text } from './schemas.js';
+import { credentials, eventExample, positiveInteger, price, ref, referenceExample, schemas, text } from './schemas.js';
 
 function body(name: keyof typeof schemas, example: object): API.RequestBodyObject {
   return { required: true, content: { 'application/json': { schema: ref(name), example } } };
@@ -58,7 +58,7 @@ const addition = { seats: 10 };
 const expanded = { ...updated, seatsAvailable: updated.seatsAvailable + addition.seats };
 const order = { tickets: 2 };
 const booking = {
-  id: 12, userId: 1, eventId: created.id, ...order, ticketPrice: created.ticketPrice,
+  id: 12, bookingReference: referenceExample, userId: 1, eventId: created.id, ...order, ticketPrice: created.ticketPrice,
   totalPrice: created.ticketPrice * order.tickets, bookedAt: '2035-05-15T10:00:00.000Z', status: 'confirmed',
 };
 const purchase = { booking, seatsAvailable: expanded.seatsAvailable - order.tickets };
@@ -224,9 +224,13 @@ export const openapi: API.Document = {
     '/api/bookings/me': {
       get: {
         tags: ['Bookings'], operationId: 'listMyBookings', summary: 'View my booking history',
-        parameters: listParameters('bookings'),
+        parameters: [
+          filter('bookingReference', 'Exact reference, ignoring case. Example ' + referenceExample + '. Only your bookings can match.'),
+          ...listParameters('bookings'),
+        ],
         responses: {
-          ...signedIn, 400: invalidList,
+          ...signedIn,
+          400: error('Invalid or repeated booking reference, page, limit, sortBy or order.', 'Provide one bookingReference such as ' + referenceExample + '.'),
           200: result('Newest first by default, including past and cancelled bookings. Event details are current.', 'BookingHistory'),
         },
       },

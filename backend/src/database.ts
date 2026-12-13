@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { allocateReference } from './booking-reference.js';
 
 export function openDatabase(filename = process.env.DATABASE_PATH ?? 'data/events.sqlite'): DatabaseSync {
   mkdirSync(dirname(filename), { recursive: true });
@@ -89,6 +90,27 @@ export function openDatabase(filename = process.env.DATABASE_PATH ?? 'data/event
         ) STRICT, WITHOUT ROWID;
         CREATE INDEX rate_limits_by_reset ON rate_limits(resets_at_ms);
         PRAGMA user_version = 6;
+      `);
+    }
+    if (version < 7) {
+      db.exec(`
+        ALTER TABLE bookings ADD COLUMN booking_reference TEXT;
+        CREATE UNIQUE INDEX bookings_by_reference ON bookings(booking_reference);
+      `);
+      const assign = db.prepare('UPDATE bookings SET booking_reference = ? WHERE id = ?');
+      for (const { id } of db.prepare('SELECT id FROM bookings').all()) {
+        assign.run(allocateReference(db), id);
+      }
+      db.exec(`
+        CREATE TRIGGER require_booking_reference BEFORE INSERT ON bookings
+        WHEN NEW.booking_reference IS NULL OR NEW.booking_reference = ''
+        BEGIN SELECT RAISE(ABORT, 'Booking reference is required'); END;
+
+        CREATE TRIGGER keep_booking_reference BEFORE UPDATE OF booking_reference ON bookings
+        WHEN NEW.booking_reference IS NOT OLD.booking_reference
+        BEGIN SELECT RAISE(ABORT, 'Booking reference cannot change'); END;
+
+        PRAGMA user_version = 7;
       `);
     }
     db.exec('COMMIT');

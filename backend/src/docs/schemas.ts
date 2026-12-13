@@ -1,4 +1,5 @@
 import type { OpenAPIV3 as API } from 'openapi-types';
+import { referenceFormat } from '../booking-reference.js';
 import { maxLimit } from '../pagination.js';
 
 export const ref = (name: string) => ({ $ref: '#/components/schemas/' + name });
@@ -43,8 +44,13 @@ const eventInput = {
   ticketPrice: { ...price, example: 499.95 },
   seatsAvailable: seats,
 };
+export const referenceExample = 'BK-7K9M-P4RX-2W6H';
 const booking = {
   id: { ...positiveInteger, example: 12 },
+  bookingReference: {
+    type: 'string' as const, readOnly: true, pattern: referenceFormat.source, example: referenceExample,
+    description: 'Unique per booking. Preserved across checkout retries and cancellation.',
+  },
   userId: { ...positiveInteger, example: 1 },
   eventId: { ...positiveInteger, example: 7 },
   tickets: { ...positiveInteger, example: 2 },

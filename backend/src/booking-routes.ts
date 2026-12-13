@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { Router, type ErrorRequestHandler, type Request, type Response } from 'express';
+import { referenceFormat } from './booking-reference.js';
 import { cancelBooking, listBookings } from './bookings.js';
 import { parseListOptions } from './pagination.js';
 
@@ -17,9 +18,15 @@ export function createBookingsRouter(db: DatabaseSync) {
   const router = Router();
 
   router.get('/me', (request, response) => {
-    const parsed = parseListOptions(request.query, 'bookings');
+    const query = request.query;
+    const parsed = parseListOptions(query, 'bookings');
     if ('error' in parsed) return response.status(400).json(parsed);
-    response.set('Cache-Control', 'no-store').json(listBookings(db, response.locals.user.id, parsed.options));
+    const raw = query.bookingReference;
+    const reference = typeof raw === 'string' ? raw.trim().toUpperCase() : undefined;
+    if (raw !== undefined && (!reference || !referenceFormat.test(reference))) {
+      return response.status(400).json({ error: 'Provide one bookingReference such as BK-7K9M-P4RX-2W6H.' });
+    }
+    response.set('Cache-Control', 'no-store').json(listBookings(db, response.locals.user.id, parsed.options, reference));
   });
 
   router.post('/:id/cancel', (request: Request, response: Response) => {
