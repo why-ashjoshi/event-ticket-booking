@@ -24,15 +24,15 @@
   .hero {
     @apply grid flex-1 items-center gap-6 py-10 lg:grid-cols-[0.92fr_1.08fr] lg:gap-0;
   }
-  .intro { @apply mx-auto w-full max-w-lg lg:ml-[5%] lg:pb-7; }
+  .intro { @apply mx-auto w-full max-w-lg lg:ml-[5%] lg:max-w-none; }
   .eyebrow {
     @apply mb-5 flex items-center gap-3 text-xs font-extrabold tracking-[0.18em] text-brand uppercase;
   }
   .eyebrow::before { content: ''; @apply h-0.5 w-8 bg-brand; }
   .intro h1 {
-    @apply font-display font-extrabold tracking-[-0.075em];
-    font-size: clamp(3.4rem, min(8vw, 13vh), 7.8rem);
-    line-height: 1;
+    @apply font-display font-extrabold tracking-[-0.05em];
+    font-size: clamp(3.4rem, min(7.8vw, 13vh), 7.45rem);
+    line-height: 1.04;
   }
   .description { @apply mt-6 max-w-[24rem] text-base leading-relaxed text-muted sm:text-lg; }
   .actions { @apply mt-8 flex flex-wrap items-center gap-3; }
@@ -51,8 +51,13 @@
   .service-status[data-health='unavailable'] { @apply text-danger; }
 }
 
+@media (width >= 64rem) {
+  .artwork { max-width: clamp(24rem, 100svh - 11.5rem, 42rem); }
+}
+
 @media (width < 64rem) {
-  .hero { @apply content-center; }
+  .hero { @apply content-center gap-1 py-7; }
+  .artwork { @apply max-w-[25rem]; }
   .intro h1 { font-size: clamp(3.6rem, 14.5vw, 5.5rem); }
 }
 

@@ -16,6 +16,35 @@ The server opens the database at `backend/data/events.sqlite` when started from 
 
 Set `DATABASE_PATH` to choose a different database file and `PORT` to choose a different port. Data files are excluded from Git. Stop the server with Ctrl+C.
 
+## Run the frontend
+
+Frontrow is the working name for the React SPA. Part 8.1 includes the responsive guest screen, routing, a live connection check and a link to Swagger UI. Sign-in and registration forms are planned for later steps. The frontend uses TypeScript, React Router, Tailwind CSS and locally bundled fonts.
+
+Leave the backend running. Open a second PowerShell terminal at the repository root, using Node.js 24.
+
+```powershell
+cd frontend
+npm.cmd ci
+npm.cmd run dev
+```
+
+Open [Frontrow](http://localhost:5173). The guest screen at `/login` checks `/api/health`. Select **Check connection** to verify it again. If the API is unavailable, start the backend and select **Retry connection**. **API docs** opens Swagger UI through the same proxy.
+
+Vite forwards `/api`, `/api-docs` and `/openapi.json` to `http://127.0.0.1:3000` and preserves the browser's Host header for origin checks. If your backend uses another port, set `$env:API_TARGET = 'http://127.0.0.1:3001'` before starting Vite. Keep credentials and signing keys in the backend.
+
+Run checks from `frontend`. Component tests use controlled health responses and work without a running API.
+
+| Command | Purpose |
+| --- | --- |
+| `npm.cmd test` | Run Vitest and React Testing Library in jsdom |
+| `npm.cmd run test:watch` | Rerun affected tests during development |
+| `npm.cmd run lint` | Check TypeScript and React Hooks with ESLint |
+| `npm.cmd run typecheck` | Check strict TypeScript types |
+| `npm.cmd run build` | Type-check and generate static assets in `frontend/dist` |
+| `npm.cmd run preview` | Serve the built app locally at [port 4173](http://localhost:4173) |
+
+For deployment, route API and documentation requests to Express before serving the SPA fallback for frontend paths. Keep the frontend and API on one HTTPS origin. The local Vite proxy only runs during development and preview.
+
 ## Explore the API with Swagger UI
 
 With the backend running, open [Swagger UI](http://localhost:3000/api-docs) or download the [OpenAPI 3.0.3 document](http://localhost:3000/openapi.json). Substitute your port if you changed `PORT`. The server hosts the UI assets and the specification locally.
@@ -527,5 +556,7 @@ Codex wrote waitlist tests and implemented the database upgrade, private queue e
 Codex wrote the email tests and implemented the SQLite outbox, HTML and plain-text templates, preview files, SMTP delivery and retry worker. It verified all three messages against a local STARTTLS inbox with synthetic accounts, checked the HTML at two screen widths and fixed attempt counting after an interrupted final send.
 
 Codex wrote the session tests and implemented short-lived access JWTs, rotating refresh cookies, reuse detection and logout for one or all sessions. It updated test fixtures, Swagger and the login guide, verified cookie behavior in Chrome, exercised simultaneous refresh requests across two API servers and corrected an expiry precision issue.
+
+Codex planned the frontend, scaffolded React, TypeScript, Tailwind and the test tooling, and created the Frontrow guest screen and original ticket artwork. It wrote tests for navigation, API failures and retries, then checked mobile and desktop layouts and the same-origin proxy in Chrome. A browser walkthrough led to clearer feedback after a successful recheck and hiding the docs link when the service is unreachable.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.

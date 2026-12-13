@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowUpRight, RefreshCw } from 'lucide-react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router'
-import { type ServiceHealth, useServiceHealth } from './api/useServiceHealth'
+import { useServiceHealth } from './api/useServiceHealth'
 import artwork from './assets/passes.svg'
 
 const protectedPaths = [
@@ -19,7 +19,7 @@ const statusLabels = {
   unavailable: 'API unavailable',
 }
 
-function SignInPreview({ health, retry }: { health: ServiceHealth; retry: () => void }) {
+function SignInPreview({ health, retry, verifiedAt }: ReturnType<typeof useServiceHealth>) {
   const checking = health === 'checking'
   const offline = health === 'unavailable'
   return (
@@ -31,17 +31,22 @@ function SignInPreview({ health, retry }: { health: ServiceHealth; retry: () => 
         Sign in and registration are coming soon.{' '}
         {offline
           ? 'We couldn’t reach the booking service. Start the backend and try again.'
-          : 'Check the booking service or explore the API while we get ready.'}
+          : 'You can check the booking service or explore the API.'}
       </p>
       <div className="actions">
         <button className="primary" type="button" onClick={retry} disabled={checking}>
           <RefreshCw aria-hidden="true" size={18} className={checking ? 'motion-safe:animate-spin' : ''} />
           {checking ? 'Checking…' : offline ? 'Retry connection' : 'Check connection'}
         </button>
-        <a className="secondary" href="/api-docs" target="_blank" rel="noreferrer">
-          API docs <ArrowUpRight aria-hidden="true" size={19} />
-        </a>
+        {!offline && (
+          <a className="secondary" href="/api-docs" target="_blank" rel="noreferrer">
+            API docs <ArrowUpRight aria-hidden="true" size={19} />
+          </a>
+        )}
       </div>
+      <p aria-live="polite" className="mt-3 min-h-5 text-sm text-muted">
+        {health === 'connected' && verifiedAt && `Connection verified at ${verifiedAt.toLocaleTimeString()}`}
+      </p>
     </>
   )
 }
@@ -61,7 +66,7 @@ function NotFound() {
 }
 
 export function App() {
-  const { health, retry } = useServiceHealth()
+  const service = useServiceHealth()
   return (
     <div className="mx-auto flex min-h-svh max-w-[1440px] flex-col px-[6%]">
       <header className="flex items-center justify-between gap-4 border-b border-line py-5 sm:py-7">
@@ -69,15 +74,15 @@ export function App() {
           <img src="/mark.svg" width="44" height="44" className="size-9 sm:size-11" alt="" />
           Frontrow
         </Link>
-        <div role="status" data-health={health} className="service-status">
-          {statusLabels[health]}
+        <div role="status" data-health={service.health} className="service-status">
+          {statusLabels[service.health]}
         </div>
       </header>
       <main className="hero">
         <div className="intro">
           <Routes>
             <Route path="/" element={<Navigate to="/login" replace />} />
-            <Route path="/login" element={<SignInPreview health={health} retry={retry} />} />
+            <Route path="/login" element={<SignInPreview {...service} />} />
             {protectedPaths.map(path => <Route key={path} path={path} element={<GuestRedirect />} />)}
             <Route path="*" element={<NotFound />} />
           </Routes>

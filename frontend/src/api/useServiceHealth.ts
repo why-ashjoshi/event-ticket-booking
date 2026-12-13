@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 
-export type ServiceHealth = 'checking' | 'connected' | 'unavailable'
+type ServiceHealth = 'checking' | 'connected' | 'unavailable'
 
 export function useServiceHealth() {
   const [health, setHealth] = useState<ServiceHealth>('checking')
+  const [verifiedAt, setVerifiedAt] = useState<Date>()
+  const [manual, setManual] = useState(false)
 
   useEffect(() => {
     if (health !== 'checking') return
@@ -14,7 +16,9 @@ export function useServiceHealth() {
       try {
         const response = await fetch('/api/health', { cache: 'no-store', signal })
         const healthy = response.ok && (await response.json())?.status === 'ok'
-        if (!controller.signal.aborted) setHealth(healthy ? 'connected' : 'unavailable')
+        if (controller.signal.aborted) return
+        if (healthy && manual) setVerifiedAt(new Date())
+        setHealth(healthy ? 'connected' : 'unavailable')
       } catch {
         if (!controller.signal.aborted) setHealth('unavailable')
       }
@@ -22,7 +26,12 @@ export function useServiceHealth() {
 
     void check()
     return () => controller.abort()
-  }, [health])
+  }, [health, manual])
 
-  return { health, retry: () => setHealth('checking') }
+  function retry() {
+    setManual(true)
+    setHealth('checking')
+  }
+
+  return { health, retry, verifiedAt }
 }
