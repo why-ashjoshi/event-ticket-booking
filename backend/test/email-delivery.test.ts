@@ -149,6 +149,15 @@ describe('Email delivery', () => {
     expect(state().status).toBe('failed');
   });
 
+  it('closes an abandoned final attempt without counting or sending a sixth one', async () => {
+    queue('confirmation');
+    db.prepare("UPDATE email_outbox SET status = 'sending', attempts = 5, available_at_ms = ?").run(Date.now());
+    expect(await processOne()).toBe(true);
+    expect(send).not.toHaveBeenCalled();
+    expect(state()).toMatchObject({ attempts: 5, status: 'failed', completed_at_ms: Date.now() });
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ event: 'email.failed', attempt: 5 }));
+  });
+
   it('validates mail settings without connecting to a provider', () => {
     expect(() => createDelivery({ EMAIL_MODE: 'unknown' })).toThrow(/EMAIL_MODE/);
     expect(() => createDelivery({ EMAIL_MODE: 'smtp' })).toThrow(/SMTP/);
