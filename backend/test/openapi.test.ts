@@ -58,6 +58,7 @@ describe('API documentation', () => {
       }
       for (const status of Object.keys(operation.responses)) {
         const headers = operation.responses[status].headers;
+        expect(headers?.['X-Request-Id']?.schema).toMatchObject({ type: 'string', format: 'uuid' });
         if (Number(status) >= 400) {
           expect(headers['X-Error-Code'].schema.type).toBe('string');
           expect(headers['Cache-Control'].schema.example).toBe('no-store');
