@@ -7,6 +7,8 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: SEED_DEMO_EVENTS
+        value: "true"
       - key: JWT_SECRET
         generateValue: true
       - key: ADMIN_EMAIL

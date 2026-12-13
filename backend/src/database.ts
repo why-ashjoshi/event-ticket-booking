@@ -2,8 +2,12 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { backfillReferences } from './booking-reference.js';
+import { seedDemoEvents } from './demo-events.js';
 
-export function openDatabase(filename = process.env.DATABASE_PATH ?? 'data/events.sqlite'): DatabaseSync {
+export function openDatabase(
+  filename = process.env.DATABASE_PATH ?? 'data/events.sqlite',
+  options: { seedDemoEvents?: boolean } = {},
+): DatabaseSync {
   mkdirSync(dirname(filename), { recursive: true });
   const db = new DatabaseSync(filename, {
     enableForeignKeyConstraints: true,
@@ -183,6 +187,8 @@ export function openDatabase(filename = process.env.DATABASE_PATH ?? 'data/event
         PRAGMA user_version = 11;
       `);
     }
+    // An empty events table can be an intentional admin choice. Only seed on first creation.
+    if (version === 0 && options.seedDemoEvents) seedDemoEvents(db);
     db.exec('COMMIT');
     return db;
   } catch (error) {
