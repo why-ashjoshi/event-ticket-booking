@@ -69,6 +69,20 @@ const eventAdmin = {
   ...admin, 400: error('Invalid event ID or fields.', 'Invalid event ID.'), 404: error('Event not found.'),
 };
 const bookingWrite = { ...signedIn, 500: error('Could not save the booking.') };
+const cookieHeaders: Record<string, API.HeaderObject> = {
+  ...rateHeaders,
+  'Set-Cookie': {
+    description: 'Rotates or clears the HttpOnly refreshToken cookie scoped to /api/auth. Secure in production.',
+    schema: { type: 'string' },
+  },
+  'Cache-Control': { schema: { type: 'string', example: 'no-store' } },
+};
+const sessionResult = {
+  ...result('15-minute bearer token and current account. The browser manages the refresh cookie.', 'Session'),
+  headers: cookieHeaders,
+};
+const loggedOut = { description: 'Session revoked and refresh cookie cleared.', headers: cookieHeaders };
+const originError = error('A same-origin request is required.');
 const invalidCredentials = error('Invalid email or blank password.', 'Enter a valid email address.');
 const upcoming = result('Upcoming events, including sold-out events. Earliest first by default.', 'EventList');
 const invalidList = error('Invalid or repeated page, limit, sortBy or order.', 'page must be a positive whole number.');
@@ -168,9 +182,10 @@ export const openapi: API.Document = {
   info: {
     title: 'Event Ticket Booking API', version: '0.1.0',
     description: [
-      'Register, then log in. Copy the token into **Authorize** without the Bearer prefix. Tokens last one hour.',
+      'Register, then log in. Paste the token into **Authorize** under bearerAuth without the Bearer prefix. Access lasts up to 15 minutes.',
+      'The browser sends the HttpOnly cookie automatically. After refresh, replace the bearer token in Authorize. Reusing an old cookie revokes the session.',
       '**Try it out** sends live requests to this server. Use a test account and test events.',
-      'The API allows ' + limits.api + ' requests per IP per minute. Login, registration and checkout also have separate limits.',
+      'The API allows ' + limits.api + ' requests per IP per minute. Login, registration, refresh and checkout also have separate limits.',
       'Errors include a JSON error message and an X-Error-Code header. Malformed JSON returns 400 (INVALID_JSON).',
       'Confirmed purchases, cancellations and waitlist promotions queue an email for the buyer. Delivery happens after commit. Local previews are the default.',
     ].join('\n\n'),
@@ -183,7 +198,13 @@ export const openapi: API.Document = {
     { name: 'Administration', description: 'Requires an account promoted to admin.' }, { name: 'Health' },
   ],
   components: {
-    securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } },
+    securitySchemes: {
+      bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+      refreshCookie: {
+        type: 'apiKey', in: 'cookie', name: 'refreshToken',
+        description: 'Managed by the browser after login. Leave this field empty.',
+      },
+    },
     schemas,
   },
   security: [{ bearerAuth: [] }],
@@ -231,8 +252,35 @@ export const openapi: API.Document = {
         description: 'Limit of ' + limits.login + ' attempts per IP per minute.',
         requestBody: body('Credentials', credentials),
         responses: {
-          ...limited, ...jsonErrors, 200: result('Signed token and account details.', 'Session'),
-          400: invalidCredentials, 401: error('Invalid email or password.'),
+          ...limited, ...jsonErrors, 200: sessionResult,
+          400: invalidCredentials, 401: error('Invalid email or password.'), 403: originError,
+        },
+      },
+    },
+    '/api/auth/refresh': {
+      post: {
+        tags: ['Authentication'], operationId: 'refreshSession', summary: 'Rotate the refresh cookie and get a new access token',
+        security: [{ refreshCookie: [] }],
+        description: 'Call once at a time. Sessions last seven days from login. Limit of ' + limits.refresh + ' attempts per IP per minute.',
+        responses: {
+          ...limited, 200: sessionResult, 401: error('Invalid, expired or reused cookie.', 'Please sign in again.', cookieHeaders),
+          403: originError,
+        },
+      },
+    },
+    '/api/auth/logout': {
+      post: {
+        tags: ['Authentication'], operationId: 'logout', summary: 'Log out of this session',
+        security: [{ refreshCookie: [] }, { bearerAuth: [] }, {}],
+        description: 'Revokes the session identified by the cookie, falling back to the bearer token. Safe to repeat.',
+        responses: { ...limited, 204: loggedOut, 403: originError },
+      },
+    },
+    '/api/auth/logout-all': {
+      post: {
+        tags: ['Authentication'], operationId: 'logoutAll', summary: 'Log out of all sessions for my account',
+        responses: {
+          ...signedIn, 204: loggedOut, 403: originError,
         },
       },
     },

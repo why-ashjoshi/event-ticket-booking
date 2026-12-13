@@ -13,13 +13,14 @@ const key = Buffer.from(secret);
 const credentials = { email: 'member@example.com', password: 'ExamplePassword123!' };
 
 function signedToken(subject = '1') {
-  return new SignJWT()
+  return new SignJWT({ sid: 'fixture-session' })
+    .setJti('fixture-access')
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setIssuer('event-ticket-booking')
     .setAudience('booking-api')
     .setSubject(subject)
     .setIssuedAt()
-    .setExpirationTime('1h');
+    .setExpirationTime('15m');
 }
 
 const invalidHeaders: [string, () => Promise<string>][] = [
@@ -92,6 +93,8 @@ describe('Bearer authentication', () => {
 
   it.each(invalidHeaders)('rejects requests with %s', async (_reason, makeHeader) => {
     db.prepare('INSERT INTO users (id, email, password_hash) VALUES (1, ?, ?)').run(credentials.email, 'unused');
+    db.prepare("INSERT INTO auth_sessions VALUES ('fixture-session', 1, ?)").run(Date.now() + 60_000);
+    await request(app).get('/api/events').set('Authorization', 'Bearer ' + await signedToken().sign(key)).expect(200);
     const authorization = await makeHeader();
     await request(app).get('/api/events').set('Authorization', authorization).expect(401);
   });

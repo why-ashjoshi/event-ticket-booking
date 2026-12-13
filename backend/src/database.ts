@@ -164,6 +164,25 @@ export function openDatabase(filename = process.env.DATABASE_PATH ?? 'data/event
         PRAGMA user_version = 10;
       `);
     }
+    if (version < 11) {
+      db.exec(`
+        CREATE TABLE auth_sessions (
+          id TEXT PRIMARY KEY,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          expires_at_ms INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX sessions_by_user ON auth_sessions(user_id);
+        CREATE INDEX sessions_by_expiry ON auth_sessions(expires_at_ms);
+        CREATE TABLE refresh_tokens (
+          token_hash BLOB PRIMARY KEY CHECK (length(token_hash) = 32),
+          session_id TEXT NOT NULL REFERENCES auth_sessions(id) ON DELETE CASCADE,
+          used_at_ms INTEGER
+        ) STRICT;
+        CREATE INDEX refresh_by_session ON refresh_tokens(session_id);
+        CREATE UNIQUE INDEX one_current_refresh ON refresh_tokens(session_id) WHERE used_at_ms IS NULL;
+        PRAGMA user_version = 11;
+      `);
+    }
     db.exec('COMMIT');
     return db;
   } catch (error) {

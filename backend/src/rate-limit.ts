@@ -4,7 +4,7 @@ import type { RequestHandler } from 'express';
 import { ApiError } from './errors.js';
 
 const windowMs = 60_000;
-export const limits = { api: 100, login: 10, register: 5, booking: 10 };
+export const limits = { api: 100, login: 10, register: 5, booking: 10, refresh: 30 };
 type Scope = keyof typeof limits;
 
 function createCounter(db: DatabaseSync, scope: Scope) {

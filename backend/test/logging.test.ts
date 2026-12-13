@@ -5,7 +5,7 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { openDatabase } from '../src/database.js';
-import { issueToken } from '../src/tokens.js';
+import { sessionToken } from './session-token.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -56,7 +56,7 @@ describe('structured request logging', () => {
 
   it('logs matched templates and drops private headers, bodies, queries, path values and unknown URLs', async () => {
     db.exec("INSERT INTO users (id, email, password_hash, role) VALUES (1, 'private@example.com', 'unused', 'admin')");
-    const token = await issueToken('1', Buffer.from(secret));
+    const token = await sessionToken(db, 1, Buffer.from(secret));
     const app = createApp(db);
     const reply = await request(app).post('/api/events/798641/tickets/verify?token=private-query')
       .set('Authorization', 'Bearer ' + token).set('Cookie', 'session=private-cookie')

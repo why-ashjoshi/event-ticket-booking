@@ -97,7 +97,7 @@ export const schemas = {
   Credentials: object({ email, password: { ...text, format: 'password', writeOnly: true } }),
   User: object({ id: positiveInteger, email, role: { type: 'string', enum: ['user', 'admin'] } }),
   Registration: object({ user: ref('User') }),
-  Session: object({ token: { type: 'string', description: 'Signed JWT valid for one hour.' }, user: ref('User') }),
+  Session: object({ token: { type: 'string', description: 'Session-bound JWT valid for up to 15 minutes.' }, user: ref('User') }),
   NewEvent: object(eventInput),
   EventChanges: {
     type: 'object', minProperties: 1, properties: eventInput,

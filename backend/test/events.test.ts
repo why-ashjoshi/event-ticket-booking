@@ -8,7 +8,7 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { openDatabase } from '../src/database.js';
-import { issueToken } from '../src/tokens.js';
+import { sessionToken } from './session-token.js';
 
 const concert = {
   eventCode: 'PUN-101',
@@ -42,8 +42,8 @@ describe('Events', () => {
         (2, 'user@example.com', 'unused', 'user')
     `);
     app = createApp(db);
-    admin = 'Bearer ' + await issueToken('1', Buffer.from(secret));
-    member = 'Bearer ' + await issueToken('2', Buffer.from(secret));
+    admin = 'Bearer ' + await sessionToken(db, 1, Buffer.from(secret));
+    member = 'Bearer ' + await sessionToken(db, 2, Buffer.from(secret));
   });
 
   afterEach(() => {

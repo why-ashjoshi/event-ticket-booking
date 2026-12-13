@@ -6,7 +6,7 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { openDatabase } from '../src/database.js';
-import { issueToken } from '../src/tokens.js';
+import { sessionToken } from './session-token.js';
 
 describe('API rate limits', () => {
   const start = Date.parse('2030-05-20T12:00:13.500Z');
@@ -117,8 +117,8 @@ describe('API rate limits', () => {
         VALUES ('ONE', 'Concert', 'Pune', 'music', 2000000000000, 10000, 3),
                ('TWO', 'Musical', 'Mumbai', 'music', 2000000000000, 10000, 3);
     `);
-    const buyer = 'Bearer ' + await issueToken('1', Buffer.from(secret));
-    const other = 'Bearer ' + await issueToken('2', Buffer.from(secret));
+    const buyer = 'Bearer ' + await sessionToken(db, 1, Buffer.from(secret));
+    const other = 'Bearer ' + await sessionToken(db, 2, Buffer.from(secret));
     const book = (id: number, token: string) => request(app).post('/api/events/' + id + '/book')
       .set('Authorization', token).set('Idempotency-Key', 'checkout-' + id).send({ tickets: 1 });
     await book(1, buyer).expect(201);

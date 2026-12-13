@@ -8,7 +8,7 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { openDatabase } from '../src/database.js';
-import { issueToken } from '../src/tokens.js';
+import { sessionToken } from './session-token.js';
 
 describe('QR tickets', () => {
   const start = Date.parse('2030-05-20T14:00:00Z');
@@ -24,7 +24,7 @@ describe('QR tickets', () => {
   let booking: { id: number; bookingReference: string };
 
   async function token(id: number) {
-    return 'Bearer ' + await issueToken(String(id), Buffer.from(key));
+    return 'Bearer ' + await sessionToken(db, id, Buffer.from(key));
   }
 
   beforeEach(async () => {

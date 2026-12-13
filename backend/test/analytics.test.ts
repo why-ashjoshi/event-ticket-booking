@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { openDatabase } from '../src/database.js';
 import { ticketCode } from '../src/tickets.js';
-import { issueToken } from '../src/tokens.js';
+import { sessionToken } from './session-token.js';
 
 describe('GET /api/admin/analytics', () => {
   const path = '/api/admin/analytics';
@@ -26,8 +26,8 @@ describe('GET /api/admin/analytics', () => {
         (2, 'buyer@example.com', 'unused', 'user')
     `);
     app = createApp(db);
-    admin = 'Bearer ' + await issueToken('1', Buffer.from(secret));
-    buyer = 'Bearer ' + await issueToken('2', Buffer.from(secret));
+    admin = 'Bearer ' + await sessionToken(db, 1, Buffer.from(secret));
+    buyer = 'Bearer ' + await sessionToken(db, 2, Buffer.from(secret));
   });
 
   afterEach(() => {

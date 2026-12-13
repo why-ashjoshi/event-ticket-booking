@@ -6,11 +6,12 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { openDatabase } from '../src/database.js';
-import { issueToken } from '../src/tokens.js';
+import { sessionToken } from './session-token.js';
 
 describe('Event waitlist', () => {
   const now = Date.parse('2030-05-20T12:00:00Z');
   const start = now + 30 * 60_000;
+  const key = randomBytes(32).toString('hex');
   let directory: string;
   let filename: string;
   let db: ReturnType<typeof openDatabase>;
@@ -20,7 +21,6 @@ describe('Event waitlist', () => {
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(now);
-    const key = randomBytes(32).toString('hex');
     vi.stubEnv('JWT_SECRET', key);
     directory = mkdtempSync(join(tmpdir(), 'ticket-waitlist-'));
     filename = join(directory, 'test.sqlite');
@@ -29,7 +29,7 @@ describe('Event waitlist', () => {
     const users = db.prepare('INSERT INTO users (id, email, password_hash, role) VALUES (?, ?, ?, ?)');
     [admin, buyer, first, second, third] = await Promise.all([1, 2, 3, 4, 5].map(async id => {
       users.run(id, id + '@example.com', 'unused', id === 1 ? 'admin' : 'user');
-      return 'Bearer ' + await issueToken(String(id), Buffer.from(key));
+      return 'Bearer ' + await sessionToken(db, id, Buffer.from(key));
     }));
     const insert = db.prepare(`
       INSERT INTO events (id, event_code, name, venue, category, starts_at_ms, price_paise, seats_available)
@@ -104,10 +104,12 @@ describe('Event waitlist', () => {
     const path = '/api/bookings/' + purchase.body.booking.id + '/tickets/1/qr';
     const qr = await request(app).get(path).set('Authorization', buyer).expect(200);
     // Recreate the previous schema in this test's disposable file.
-    db.exec('DROP TABLE email_outbox; DROP TABLE waitlist; PRAGMA user_version = 8');
+    db.exec('DROP TABLE refresh_tokens; DROP TABLE auth_sessions; DROP TABLE email_outbox; DROP TABLE waitlist; PRAGMA user_version = 8');
     db.close();
     db = openDatabase(filename);
     app = createApp(db);
+    buyer = 'Bearer ' + await sessionToken(db, 2, Buffer.from(key));
+    first = 'Bearer ' + await sessionToken(db, 3, Buffer.from(key));
     await book(buyer, 3).set('Idempotency-Key', 'upgrade').expect(200, purchase.body);
     expect(db.prepare('SELECT COUNT(*) AS count FROM email_outbox').get()?.count).toBe(0);
     const restored = await request(app).get(path).set('Authorization', buyer).expect(200);
@@ -205,6 +207,9 @@ describe('Event waitlist', () => {
   it('expires at the event start and never revives the queue after rescheduling', async () => {
     await enroll(first, 1, 2).expect(201);
     vi.setSystemTime(start);
+    admin = 'Bearer ' + await sessionToken(db, 1, Buffer.from(key));
+    first = 'Bearer ' + await sessionToken(db, 3, Buffer.from(key));
+    second = 'Bearer ' + await sessionToken(db, 4, Buffer.from(key));
     await mine(first).expect(200, { entries: [] });
     await enroll(second, 1, 2).expect(409);
     await add(1, 2).expect(200);

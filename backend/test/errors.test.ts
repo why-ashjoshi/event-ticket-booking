@@ -3,7 +3,7 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { openDatabase } from '../src/database.js';
-import { issueToken } from '../src/tokens.js';
+import { sessionToken } from './session-token.js';
 
 describe('API error responses', () => {
   let db: ReturnType<typeof openDatabase>;
@@ -15,7 +15,7 @@ describe('API error responses', () => {
     vi.stubEnv('JWT_SECRET', secret);
     db = openDatabase(':memory:');
     db.exec("INSERT INTO users (id, email, password_hash) VALUES (1, 'member@example.com', 'unused')");
-    bearer = 'Bearer ' + await issueToken('1', Buffer.from(secret));
+    bearer = 'Bearer ' + await sessionToken(db, 1, Buffer.from(secret));
     app = createApp(db);
   });
 

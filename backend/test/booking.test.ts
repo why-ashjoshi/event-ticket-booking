@@ -6,7 +6,7 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { openDatabase } from '../src/database.js';
-import { issueToken } from '../src/tokens.js';
+import { sessionToken } from './session-token.js';
 
 describe('Bookings', () => {
   const now = '2030-05-20T12:00:00.000Z';
@@ -35,9 +35,9 @@ describe('Bookings', () => {
     `);
     app = createApp(db);
     const key = Buffer.from(secret);
-    admin = 'Bearer ' + await issueToken('1', key);
-    member = 'Bearer ' + await issueToken('2', key);
-    otherMember = 'Bearer ' + await issueToken('3', key);
+    admin = 'Bearer ' + await sessionToken(db, 1, key);
+    member = 'Bearer ' + await sessionToken(db, 2, key);
+    otherMember = 'Bearer ' + await sessionToken(db, 3, key);
   });
 
   afterEach(() => {
