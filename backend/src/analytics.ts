@@ -6,17 +6,18 @@ import { parseFilters, type EventFilters } from './event-input.js';
 import { parseListOptions, type ListOptions } from './pagination.js';
 
 // Count scans per booking before summing, so each purchase contributes its price exactly once.
+// TOTAL handles empty groups and oversized sums. Only safe whole counts and paise are returned.
 const byEvent = `
   SELECT analytics.id AS eventId, event_code AS eventCode, name, venue, category,
          starts_at_ms, seats_available AS seatsAvailable,
          COUNT(*) FILTER (WHERE b.status = 'confirmed') AS confirmedBookings,
          COUNT(*) FILTER (WHERE b.status = 'cancelled') AS cancelledBookings,
-         COALESCE(SUM(b.tickets) FILTER (WHERE b.status = 'confirmed'), 0) AS ticketsSold,
-         COALESCE(SUM(b.tickets) FILTER (WHERE b.status = 'cancelled'), 0) AS ticketsCancelled,
-         COALESCE(SUM(b.total_price_paise) FILTER (WHERE b.status = 'confirmed'), 0) AS revenuePaise,
-         COALESCE(SUM((
+         TOTAL(b.tickets) FILTER (WHERE b.status = 'confirmed') AS ticketsSold,
+         TOTAL(b.tickets) FILTER (WHERE b.status = 'cancelled') AS ticketsCancelled,
+         TOTAL(b.total_price_paise) FILTER (WHERE b.status = 'confirmed') AS revenuePaise,
+         TOTAL((
            SELECT COUNT(*) FROM tickets t WHERE t.booking_id = b.id AND t.redeemed_at_ms IS NOT NULL
-         )) FILTER (WHERE b.status = 'confirmed'), 0) AS checkedIn
+         )) FILTER (WHERE b.status = 'confirmed') AS checkedIn
   FROM events AS analytics LEFT JOIN bookings b ON b.event_id = analytics.id
   WHERE ${eventFilterSql}
   GROUP BY analytics.id
@@ -27,6 +28,11 @@ const zero = {
   revenuePaise: 0, seatsAvailable: 0, checkedIn: 0,
 };
 const fields = Object.keys(zero) as (keyof typeof zero)[];
+const overflow = { error: 'Dashboard totals are too large to report accurately. Narrow the event filters.' };
+
+function exactRupees(paise: number) {
+  return Math.round((paise / 100) * 100) === paise;
+}
 
 function percentage(part: number, total: number) {
   return total === 0 ? 0 : Math.round(part * 10_000 / total) / 100;
@@ -60,6 +66,10 @@ function dashboard(db: DatabaseSync, filters: EventFilters, { pagination, orderB
     for (const field of fields) {
       counts[field] = Number(row[field]);
       totals[field] += counts[field];
+      if (!Number.isSafeInteger(totals[field])) return overflow;
+    }
+    if (!Number.isSafeInteger(totals.seatsAvailable + totals.ticketsSold) || !exactRupees(counts.revenuePaise)) {
+      return overflow;
     }
     const event = { eventId: Number(row.eventId), eventCode: String(row.eventCode), name: String(row.name) };
     if (counts.ticketsSold > 0) {
@@ -77,6 +87,7 @@ function dashboard(db: DatabaseSync, filters: EventFilters, { pagination, orderB
     }
     totalEvents++;
   }
+  if (!exactRupees(totals.revenuePaise)) return overflow;
   return {
     generatedAt: new Date(now).toISOString(), currency: 'INR',
     summary: { totalEvents, upcomingEvents, ...metrics(totals) },
@@ -96,7 +107,8 @@ export function createAnalyticsRouter(db: DatabaseSync) {
     if (parsed.error !== undefined) return response.status(400).json(parsed);
     const list = parseListOptions(query, 'analytics');
     if ('error' in list) return response.status(400).json(list);
-    response.set('Cache-Control', 'no-store').json(dashboard(db, parsed.filters, list.options));
+    const report = dashboard(db, parsed.filters, list.options);
+    response.set('Cache-Control', 'no-store').status('error' in report ? 422 : 200).json(report);
   });
   return router;
 }

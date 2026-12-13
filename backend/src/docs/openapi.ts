@@ -171,6 +171,7 @@ export const openapi: API.Document = {
         responses: {
           ...admin, 200: result('Current dashboard for the selected events.', 'Dashboard', dashboardExample),
           400: error('Invalid filter, range, page or sort option.', 'fromDate must be on or before toDate.'),
+          422: error('Dashboard totals are too large to report accurately. Narrow the event filters.'),
         },
       },
     },

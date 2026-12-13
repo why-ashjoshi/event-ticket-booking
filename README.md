@@ -1,6 +1,6 @@
 # Event Ticket Booking System
 
-An Incubyte TDD assessment for a full-stack event booking application. The Express API supports registration, JWT login, admin event management, search, ticket purchases, booking history and cancellation using file-backed SQLite. Vitest and Supertest exercise the API and its access controls.
+An Incubyte TDD assessment for a full-stack event booking application. The Express API supports registration, JWT login, admin event management, search, ticket purchases, booking history, cancellation, QR check-in and admin analytics using file-backed SQLite. Vitest and Supertest exercise the API and its access controls.
 
 ## Run the backend
 
@@ -26,6 +26,7 @@ With the backend running, open [Swagger UI](http://localhost:3000/api-docs) or d
 4. Execute `GET /api/events`. For an empty database, follow the admin promotion instructions below, then create an event under **Administration**.
 5. Under **Bookings**, use the returned event ID to book two tickets. Enter a unique `Idempotency-Key` to try a safe retry.
 6. Under **Tickets**, enter the numeric booking ID and ticket number 1 or 2 to get a QR image. For a cancellation demo, use an upcoming booking with no redeemed tickets.
+7. As an admin, open **Administration** and execute `GET /api/admin/analytics` to see how those purchases, cancellations and check-ins affect the totals.
 
 **Try it out sends real requests to the running API.** Changes affect its configured database and requests count toward the usual rate limits. Loading the documentation itself uses no API quota.
 
@@ -292,6 +293,37 @@ $result.seatsAvailable
 | 404 | The booking is missing or belongs to another account. |
 | 409 | The booking was already cancelled, a ticket was redeemed or the event has started. |
 
+## Admin analytics dashboard
+
+`GET /api/admin/analytics` requires a signed-in admin. The API checks the account's current role on every request. Use the promoted demo account from the event creation example.
+
+```powershell
+$url = 'http://localhost:3000/api/admin/analytics?sortBy=revenue&order=desc&page=1&limit=10'
+$report = Invoke-RestMethod -Uri $url -Headers $headers
+$report.summary
+$report.popularEvents | Format-Table eventId, eventCode, name, ticketsSold
+$report.events | Format-Table name, ticketsSold, revenue, occupancyRate, checkedIn, attendanceRate
+```
+
+The response includes a UTC `generatedAt` timestamp, `currency` set to `INR`, and three views of the same data. `summary` covers all matches. `popularEvents` ranks up to five events with confirmed sales by ticket count, breaking ties by ascending event ID. `events` contains the per-event results. The report omits buyer details, booking references and QR codes.
+
+| Metric | How to read it |
+| --- | --- |
+| `totalEvents`, `upcomingEvents` | All matching events, including past events, and the subset starting after the report timestamp. |
+| `confirmedBookings`, `cancelledBookings` | Number of purchases in each status. Each group booking counts once. |
+| `ticketsSold`, `ticketsCancelled` | Ticket quantities for confirmed and cancelled purchases respectively. Free tickets count. |
+| `revenue` | Confirmed booking value in rupees at the original purchase prices. The system does not track payment settlement. |
+| `capacity`, `seatsAvailable` | Current capacity equals remaining seats plus confirmed tickets. Seat additions increase capacity. |
+| `occupancyRate` | Percentage of capacity booked. |
+| `cancellationRate` | Percentage of all bookings cancelled. |
+| `checkedIn`, `attendanceRate` | Redeemed tickets and the percentage of confirmed tickets redeemed so far. Downloads and verification leave both unchanged. |
+
+Summary percentages use the combined counts across all matching events, including upcoming ones. Rates use a 0–100 scale, round to two decimal places and return zero for an empty denominator. For example, two confirmed tickets in a 50-seat event give 4% occupancy. After one redemption, attendance is 50%.
+
+The dashboard accepts the same seven filters as event search. `fromDate` and `toDate` apply to current event start times, including the full UTC day when given a date. Price filters apply to the current advertised price. Only the event table uses `page` and `limit`. Omit both to get every matching row. Sort by `startsAt` (default), `ticketsSold`, `revenue`, `checkedIn` or `cancelledBookings` with `order=asc` (default) or `order=desc`.
+
+Invalid filters or list options return 400, a missing or invalid token returns 401, and a non-admin account receives 403. If a total exceeds safe numeric precision, the API returns 422. Narrow the filters to reduce the reporting range.
+
 ## Verify a change
 
 Run these commands from `backend`:
@@ -334,5 +366,7 @@ Codex added optional pagination and sorting to event listing, search and booking
 Codex implemented booking references, buyer-specific lookup and a database upgrade for earlier purchases. It tested collisions, rollback, retries, cancellation and Swagger UI, and verified that 2,503 existing bookings retained their original data and received distinct references in a temporary database.
 
 Codex implemented per-ticket QR generation, admin verification and redemption, and the cancellation checks. Tests decoded actual PNGs. Codex also exercised Swagger UI in Chrome and ran two API servers against one temporary database to check simultaneous scans and cancellation races.
+
+Codex wrote the admin analytics tests and implemented the aggregate query, filters, ranking, numeric range checks and Swagger documentation. It checked the results in Chrome after QR admission and compared the API with independent totals from 20,000 synthetic bookings across 200 events.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.
