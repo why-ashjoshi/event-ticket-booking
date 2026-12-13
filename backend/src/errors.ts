@@ -9,6 +9,7 @@ export const errorStatus = {
 } as const;
 
 type ErrorCode = keyof typeof errorStatus;
+const SQLITE_BUSY = 5;
 
 // Only construct this with messages intended for the client.
 export class ApiError extends Error {
@@ -32,6 +33,19 @@ export function sendResult(response: Response, { status, ...body }: { status: nu
   response.status(status).json(body);
 }
 
+// Handle parser errors before reaching the routes. The original message can include request data.
+export const jsonBodyError: ErrorRequestHandler = (error, _request, _response, next) => {
+  switch (error.type) {
+    case 'entity.parse.failed': return next(new ApiError('INVALID_JSON', 'Malformed JSON body.'));
+    case 'entity.too.large': return next(new ApiError('PAYLOAD_TOO_LARGE', 'Request body too large.'));
+    case 'charset.unsupported':
+    case 'encoding.unsupported': return next(new ApiError('UNSUPPORTED_ENCODING', 'Unsupported request encoding.'));
+  }
+  // Decompression errors carry a 400 status but no common parser type.
+  if (error.status === 400) return next(new ApiError('BAD_REQUEST', 'Invalid request body.'));
+  next(error);
+};
+
 const failures = {
   INTERNAL_ERROR: 'Internal server error.',
   BOOKING_FAILED: 'Could not save the booking.',
@@ -40,24 +54,11 @@ const failures = {
 
 function publicError(error: unknown, fallback: keyof typeof failures): ApiError {
   if (error instanceof ApiError) return error;
-  if (error instanceof Error) {
-    if ('errcode' in error && error.errcode === 5) {
-      return new ApiError('DATABASE_BUSY', 'The booking system is busy. Please try again.');
-    }
-    if (error instanceof URIError && 'status' in error && error.status === 400) {
-      return new ApiError('INVALID_PATH', 'Invalid URL encoding.');
-    }
-    // Express parser messages can contain private request data.
-    if ('type' in error) {
-      switch (error.type) {
-        case 'entity.parse.failed': return new ApiError('INVALID_JSON', 'Malformed JSON body.');
-        case 'entity.too.large': return new ApiError('PAYLOAD_TOO_LARGE', 'Request body too large.');
-        case 'charset.unsupported':
-        case 'encoding.unsupported': return new ApiError('UNSUPPORTED_ENCODING', 'Unsupported request encoding.');
-        case 'request.aborted':
-        case 'request.size.invalid': return new ApiError('BAD_REQUEST', 'Invalid request body.');
-      }
-    }
+  if (error instanceof Error && 'errcode' in error && error.errcode === SQLITE_BUSY) {
+    return new ApiError('DATABASE_BUSY', 'The booking system is busy. Please try again.');
+  }
+  if (error instanceof URIError && 'status' in error && error.status === 400) {
+    return new ApiError('INVALID_PATH', 'Invalid URL encoding.');
   }
   return new ApiError(fallback, failures[fallback]);
 }

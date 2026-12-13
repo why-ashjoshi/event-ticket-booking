@@ -32,6 +32,32 @@ With the backend running, open [Swagger UI](http://localhost:3000/api-docs) or d
 
 When changing a route, update its definition in `backend/src/docs/openapi.ts` and the shared schemas in `backend/src/docs/schemas.ts`. Run `npm.cmd test -- test/openapi.test.ts` from `backend` to validate the specification and exercise the sample requests against an isolated database.
 
+## Handle API errors
+
+Use the HTTP status and `X-Error-Code` response header for client logic. The JSON body contains a message you can display. For example, a malformed JSON request to `POST /api/auth/login` returns this response.
+
+```http
+HTTP/1.1 400 Bad Request
+Content-Type: application/json; charset=utf-8
+Cache-Control: no-store
+X-Error-Code: INVALID_JSON
+
+{"error":"Malformed JSON body."}
+```
+
+| HTTP status | Error codes | What to do |
+| --- | --- | --- |
+| 400 | `BAD_REQUEST`, `INVALID_JSON`, `INVALID_PATH` | Check the input, compression, JSON syntax or URL encoding. |
+| 401, 403 | `UNAUTHORIZED`, `FORBIDDEN` | Check credentials or sign in again for 401. For 403, check the account role. |
+| 404 | `ROUTE_NOT_FOUND`, `NOT_FOUND` | Check the method and path for a missing route. For a missing resource, check the ID and account. |
+| 409 | `CONFLICT` | Refresh the relevant record and check the message before trying again. |
+| 413, 415 | `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_ENCODING` | Keep JSON within 100 KiB after decompression and use a supported encoding such as uncompressed UTF-8. |
+| 422 | `UNPROCESSABLE_ENTITY` | Narrow the dashboard filters to keep totals within the supported numeric range. |
+| 429, 503 | `RATE_LIMITED`, `DATABASE_BUSY` | Wait for the number of seconds in `Retry-After`. Reuse the original checkout key when retrying a purchase. |
+| 500 | `INTERNAL_ERROR`, `BOOKING_FAILED`, `TICKET_FAILED` | Check booking or ticket state before retrying a write. The response omits internal exception details. |
+
+The shared Express middleware in `backend/src/errors.ts` sends these responses. When adding a route, throw an `ApiError` with a client-safe message for expected failures. Let unexpected exceptions propagate to the middleware. Run `npm.cmd test -- test/errors.test.ts` from `backend` to check the error contract.
+
 ## API rate limits
 
 Each counter starts a 60-second window on its first request. Login, registration and purchase requests count toward both the general limit and their own limit. `GET /api/health` is exempt.
@@ -343,7 +369,7 @@ The setup tests exercise HTTP requests against the Express app and verify persis
 
 OpenAI Codex assisted with interpreting the brief, planning milestones, and setting up the backend, database connection, tooling, and infrastructure tests. Codex wrote the registration tests and implemented the users table, registration endpoint, input validation and salted scrypt password hashing. The first registration test failed with HTTP 404 before the route existed. Further tests covered persistent storage, duplicate emails and attempts to assign a role at registration.
 
-Codex wrote the login and permission tests, implemented password verification and JWT handling with `jose`, and added the access checks for event and booking requests. Tests use temporary handlers to exercise protected routes independently of the event and booking features.
+Codex wrote the login and permission tests, implemented password verification and JWT handling with `jose`, and added the access checks for event and booking requests. The initial tests used temporary handlers until the event and booking routes were available.
 
 Codex wrote the event creation, listing, database upgrade and admin setup tests and implemented those features. It checked duplicate event codes using concurrent requests and tested the upcoming-event cutoff with a controlled clock.
 
@@ -368,5 +394,7 @@ Codex implemented booking references, buyer-specific lookup and a database upgra
 Codex implemented per-ticket QR generation, admin verification and redemption, and the cancellation checks. Tests decoded actual PNGs. Codex also exercised Swagger UI in Chrome and ran two API servers against one temporary database to check simultaneous scans and cancellation races.
 
 Codex wrote the admin analytics tests and implemented the aggregate query, filters, ranking, numeric range checks and Swagger documentation. It checked the results in Chrome after QR admission and compared the API with independent totals from 20,000 synthetic bookings across 200 events.
+
+Codex wrote the centralized error handling tests, implemented the shared middleware and error codes, switched authentication tests to real routes and updated Swagger. It reproduced and fixed incorrect HTTP 500 responses for corrupt compressed requests, then checked errors in development and production modes and in Chrome.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.
