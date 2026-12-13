@@ -42,6 +42,16 @@ describe('API error responses', () => {
       415, 'UNSUPPORTED_ENCODING', 'Unsupported request encoding.');
   });
 
+  it.each(['gzip', 'br', 'deflate'])('treats corrupt %s data as bad input', async encoding => {
+    const call = request(app).post('/api/auth/login').type('json').set('Content-Encoding', encoding).send('bad-data');
+    await failure(call, 400, 'BAD_REQUEST', 'Invalid request body.');
+  });
+
+  it('distinguishes unsupported compression from corrupt data', async () => {
+    const call = request(app).post('/api/auth/login').type('json').set('Content-Encoding', 'unknown').send('{}');
+    await failure(call, 415, 'UNSUPPORTED_ENCODING', 'Unsupported request encoding.');
+  });
+
   it('keeps invalid route parameters and missing routes distinct', async () => {
     await failure(request(app).post('/api/events/%ZZ/book').set('Authorization', bearer),
       400, 'INVALID_PATH', 'Invalid URL encoding.');
