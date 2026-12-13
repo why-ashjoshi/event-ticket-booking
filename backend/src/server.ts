@@ -1,4 +1,7 @@
 import { createApp } from './app.js';
+import { accessSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { openDatabase } from './database.js';
 import { createDelivery } from './email/delivery.js';
 import { startEmailWorker } from './email/worker.js';
@@ -7,9 +10,12 @@ import { createLogger } from './logging.js';
 const log = createLogger();
 const delivery = createDelivery();
 const port = Number(process.env.PORT ?? 3000);
+const frontendDir = process.argv.includes('--with-frontend')
+  ? fileURLToPath(new URL('../../frontend/dist/', import.meta.url)) : undefined;
+if (frontendDir) accessSync(join(frontendDir, 'index.html'));
 const db = openDatabase();
 let stopWorker: ReturnType<typeof startEmailWorker> | undefined;
-const server = createApp(db, log).listen(port, () => {
+const server = createApp(db, log, frontendDir).listen(port, () => {
   stopWorker = startEmailWorker(db, delivery, log);
   const address = server.address();
   if (address && typeof address === 'object') {
