@@ -66,6 +66,78 @@ describe('Bookings', () => {
     return request(app).get('/api/bookings/me').set('Authorization', bearer);
   }
 
+  describe('Idempotency-Key on ticket purchases', () => {
+    const key = 'checkout-28a6';
+
+    it('returns one booking for simultaneous retries, including after a restart and sellout', async () => {
+      const id = await createEvent({ seatsAvailable: 2 });
+      const purchase = () => book(id, 2).set('Idempotency-Key', key);
+      const results = await Promise.all([purchase(), purchase()]);
+      expect(results.map(result => result.status).sort()).toEqual([200, 201]);
+      expect(results[0].body).toEqual(results[1].body);
+      expect(available(id)).toBe(0);
+      db.close();
+      db = openDatabase(filename);
+      app = createApp(db);
+      await purchase().expect(200, results[0].body);
+      expect((await history()).body.bookings).toHaveLength(1);
+    });
+
+    it('rejects a change of event or quantity under the same key', async () => {
+      const id = await createEvent();
+      const second = await createEvent({ eventCode: 'SHOW-2' });
+      await book(id, 1).set('Idempotency-Key', key).expect(201);
+      const conflict = await book(id, 2).set('Idempotency-Key', key).expect(409);
+      expect(conflict.body.error).toMatch(/Idempotency-Key/i);
+      await book(second, 1).set('Idempotency-Key', key).expect(409);
+      expect(available(id)).toBe(2);
+      expect(available(second)).toBe(3);
+    });
+
+    it('scopes keys to the buyer and permits separate purchases with different keys', async () => {
+      const id = await createEvent();
+      const first = await book(id, 1).set('Idempotency-Key', key).expect(201);
+      const other = await book(id, 1, otherMember).set('Idempotency-Key', key).expect(201);
+      const next = await book(id, 1).set('Idempotency-Key', 'checkout-2').expect(201);
+      expect(other.body.booking.userId).toBe(3);
+      expect(next.body.booking.id).not.toBe(first.body.booking.id);
+      await book(id, 1).set('Idempotency-Key', key)
+        .expect(200, { booking: first.body.booking, seatsAvailable: 0 });
+    });
+
+    it('returns a cancelled booking without buying seats again or changing the original price', async () => {
+      const id = await createEvent();
+      const purchase = await book(id, 1).set('Idempotency-Key', key).expect(201);
+      await request(app).post('/api/bookings/' + purchase.body.booking.id + '/cancel')
+        .set('Authorization', member).expect(200);
+      await request(app).put('/api/events/' + id).set('Authorization', admin)
+        .send({ ticketPrice: 750 }).expect(200);
+      await book(id, 1).set('Idempotency-Key', key).expect(200, {
+        booking: { ...purchase.body.booking, status: 'cancelled' }, seatsAvailable: 3,
+      });
+      expect(available(id)).toBe(3);
+    });
+
+    it('only reserves a key when the booking commits', async () => {
+      const id = await createEvent({ seatsAvailable: 0 });
+      const purchase = () => book(id, 1).set('Idempotency-Key', key);
+      await purchase().expect(409);
+      await request(app).post('/api/events/' + id + '/add-seats')
+        .set('Authorization', admin).send({ seats: 1 }).expect(200);
+      const saved = await purchase().expect(201);
+      await purchase().expect(200, saved.body);
+    });
+
+    it.each(['', 'two keys', 'first,second', 'a'.repeat(129)])(
+      'rejects a malformed key before reserving seats (case %#)', async invalid => {
+        const id = await createEvent();
+        const result = await book(id, 1).set('Idempotency-Key', invalid).expect(400);
+        expect(result.body.error).toMatch(/Idempotency-Key/i);
+        expect(available(id)).toBe(3);
+      },
+    );
+  });
+
   describe('GET /api/bookings/me', () => {
     it('requires authentication and returns an empty list for a new account', async () => {
       await request(app).get('/api/bookings/me').expect(401);
