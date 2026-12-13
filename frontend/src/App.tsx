@@ -67,8 +67,9 @@ export function App() {
   useEffect(() => auth.connect(), [auth])
   const home = user ? '/events' : '/login'
   const path = pathname.toLowerCase().replace(/\/$/, '')
-  if (user && (path === '/events' || path === '/bookings')) {
-    return <Customer key={user.id} auth={auth} history={path === '/bookings'} />
+  const management = user?.role === 'admin' && (path === '/admin/events' || path === '/admin/events/new')
+  if (user && (path === '/events' || path === '/bookings' || management)) {
+    return <Customer key={user.id} auth={auth} path={path} />
   }
   return <div className="layout">
     <header>

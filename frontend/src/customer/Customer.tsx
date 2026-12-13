@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { NavLink, Link } from 'react-router'
-import { LogOut, Compass, Ticket, UserRound } from 'lucide-react'
+import { LogOut, Compass, Ticket, UserRound, Settings2 } from 'lucide-react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { Session } from '../api/session'
 import { Explore } from './Explore'
 import { History } from './History'
 import './customer.css'
+import { Admin } from '../admin/Admin'
 
-export function Customer({ auth, history }: { auth: Session, history: boolean }) {
+export function Customer({ auth, path }: { auth: Session, path: string }) {
   const [client] = useState(() => new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: 0, gcTime: 0, networkMode: 'always' },
@@ -34,6 +35,7 @@ export function Customer({ auth, history }: { auth: Session, history: boolean })
         <nav aria-label="Main">
           <NavLink to="/events"><Compass size={18} /> Explore</NavLink>
           <NavLink to="/bookings"><Ticket size={18} /> My bookings</NavLink>
+          {user.role === 'admin' && <NavLink to="/admin/events"><Settings2 size={18} /> Admin</NavLink>}
         </nav>
         <div className="identity"><UserRound size={18} /><span title={user.email}>{user.email}</span></div>
         <button type="button" aria-label="Sign out" onClick={signOut} disabled={busy}><LogOut size={18} /> Sign out</button>
@@ -41,7 +43,9 @@ export function Customer({ auth, history }: { auth: Session, history: boolean })
       <main>
         <div className="catalogue">
           {failed && <p role="alert">Couldn’t sign out. Please try again.</p>}
-          {history ? <History auth={auth} /> : <Explore auth={auth} />}
+          {user.role === 'admin' && path.startsWith('/admin/') ?
+            <Admin auth={auth} creating={path === '/admin/events/new'} /> :
+            path === '/bookings' ? <History auth={auth} /> : <Explore auth={auth} />}
         </div>
       </main>
       <footer><span>© 2026 eventmaxx</span><span className="hearts" aria-hidden><i /><i /><i /></span>
