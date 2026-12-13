@@ -166,6 +166,24 @@ describe('GET /api/admin/analytics', () => {
     expect(last.body.popularEvents).toEqual(body.popularEvents);
   });
 
+  it('rejects a combined sale value outside safe paise precision even when each purchase fits', async () => {
+    const id = await event('BIG', { ticketPrice: 50_000_000_000_000 });
+    await buy(id, 1).expect(201);
+    expect((await dashboard().expect(200)).body.summary.revenue).toBe(50_000_000_000_000);
+    await buy(id, 1).expect(201);
+    const result = await dashboard().expect(422).expect('Content-Type', /json/);
+    expect(result.body.error).toMatch(/too large/i);
+  });
+
+  it('checks overall capacity even if a page omits one of the events', async () => {
+    await event('BIG', { seatsAvailable: Number.MAX_SAFE_INTEGER });
+    await event('SMALL', { seatsAvailable: 2 });
+    const result = await dashboard().query({ limit: 1 }).expect(422);
+    expect(result.body.error).toMatch(/too large/i);
+    const filtered = await dashboard().query({ name: 'small' }).expect(200);
+    expect(filtered.body.summary.capacity).toBe(2);
+  });
+
   it.each([
     { fromDate: '2030-02-30' }, { fromDate: '2030-05-22', toDate: '2030-05-21' },
     { category: ['music', 'theatre'] }, { page: 0 }, { limit: 101 }, { sortBy: 'userId' }, { order: 'invalid' },
