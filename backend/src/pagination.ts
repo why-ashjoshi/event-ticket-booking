@@ -3,6 +3,13 @@ import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 export const defaultLimit = 10;
 export const maxLimit = 100;
 export const listSettings = {
+  analytics: {
+    sortBy: 'startsAt', order: 'asc',
+    columns: {
+      startsAt: 'starts_at_ms', ticketsSold: 'ticketsSold', revenue: 'revenuePaise',
+      checkedIn: 'checkedIn', cancelledBookings: 'cancelledBookings',
+    },
+  },
   events: {
     sortBy: 'startsAt', order: 'asc',
     columns: { startsAt: 'starts_at_ms', ticketPrice: 'price_paise' },

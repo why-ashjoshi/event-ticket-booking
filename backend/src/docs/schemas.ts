@@ -60,7 +60,38 @@ const booking = {
   status: { type: 'string' as const, enum: ['confirmed', 'cancelled'] },
 };
 
+const count: API.SchemaObject = { type: 'integer', minimum: 0 };
+const rate: API.SchemaObject = { type: 'number', minimum: 0, maximum: 100 };
+const analyticsMetrics = {
+  confirmedBookings: count, cancelledBookings: count,
+  ticketsSold: { ...count, description: 'Confirmed tickets, including free tickets.' },
+  ticketsCancelled: count,
+  revenue: { ...price, description: 'Confirmed booking value in INR at purchase prices.' },
+  capacity: { ...count, description: 'Remaining seats plus confirmed tickets.' },
+  seatsAvailable: count,
+  occupancyRate: { ...rate, description: 'Percentage of capacity booked.' },
+  cancellationRate: { ...rate, description: 'Percentage of bookings cancelled.' },
+  checkedIn: { ...count, description: 'Individual QR tickets redeemed.' },
+  attendanceRate: { ...rate, description: 'Percentage of confirmed tickets redeemed so far.' },
+};
+const eventIdentity = { eventId: booking.eventId, eventCode: eventDetails.eventCode, name: eventDetails.name };
+
 export const schemas = {
+  AnalyticsSummary: object({ totalEvents: count, upcomingEvents: count, ...analyticsMetrics }),
+  PopularEvent: object({ ...eventIdentity, ticketsSold: positiveInteger }),
+  EventAnalytics: object({
+    ...eventIdentity, venue: text, category: text, startsAt: utc, ...analyticsMetrics,
+  }),
+  Dashboard: {
+    type: 'object', required: ['generatedAt', 'currency', 'summary', 'popularEvents', 'events'],
+    properties: {
+      generatedAt: { type: 'string', format: 'date-time' }, currency: { type: 'string', enum: ['INR'] },
+      summary: ref('AnalyticsSummary'),
+      popularEvents: { type: 'array', maxItems: 5, items: ref('PopularEvent') },
+      events: { type: 'array', items: ref('EventAnalytics') },
+      pagination: ref('Pagination'),
+    },
+  },
   Health: object({ status: { type: 'string', enum: ['ok'] } }),
   Error: object({ error: { type: 'string' } }),
   Credentials: object({ email, password: { ...text, format: 'password', writeOnly: true } }),

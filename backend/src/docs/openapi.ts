@@ -65,6 +65,19 @@ const booking = {
 const purchase = { booking, seatsAvailable: expanded.seatsAvailable - order.tickets };
 const cancellation = { booking: { ...booking, status: 'cancelled' }, seatsAvailable: expanded.seatsAvailable };
 
+const sales = {
+  confirmedBookings: 1, cancelledBookings: 0, ticketsSold: 2, ticketsCancelled: 0,
+  revenue: 999.9, capacity: 60, seatsAvailable: 58, occupancyRate: 3.33, cancellationRate: 0,
+  checkedIn: 1, attendanceRate: 50,
+};
+const show = { eventId: created.id, eventCode: created.eventCode, name: created.name };
+const dashboardExample = {
+  generatedAt: '2035-05-21T12:30:00.000Z', currency: 'INR',
+  summary: { totalEvents: 1, upcomingEvents: 1, ...sales },
+  popularEvents: [{ ...show, ticketsSold: sales.ticketsSold }],
+  events: [{ ...show, venue: updated.venue, category: created.category, startsAt: created.startsAt, ...sales }],
+};
+
 function id(description: string): API.ParameterObject {
   return { name: 'id', in: 'path', required: true, description, schema: positiveInteger };
 }
@@ -146,6 +159,21 @@ export const openapi: API.Document = {
   },
   security: [{ bearerAuth: [] }],
   paths: {
+    '/api/admin/analytics': {
+      get: {
+        tags: ['Administration'], operationId: 'getAnalytics', summary: 'View sales, occupancy and attendance',
+        description: [
+          'Includes past and upcoming events. Date filters apply to current event start times. Price filters use current event prices.',
+          'Revenue uses confirmed purchases at their original prices. Rates are percentages, with zero for an empty denominator.',
+          'Only the events table is paginated. The summary and top five sellers cover every match. Ties in popularity use ascending event ID.',
+        ].join(' '),
+        parameters: [...searchFilters, ...listParameters('analytics')],
+        responses: {
+          ...admin, 200: result('Current dashboard for the selected events.', 'Dashboard', dashboardExample),
+          400: error('Invalid filter, range, page or sort option.', 'fromDate must be on or before toDate.'),
+        },
+      },
+    },
     '/api/health': {
       get: {
         tags: ['Health'], operationId: 'health', summary: 'Check database connectivity', security: [],

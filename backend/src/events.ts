@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { requireAdmin } from './authentication.js';
 import { bookingWriteError, ticketError } from './booking-routes.js';
+import { eventFilterSql } from './event-filter.js';
 import { bookTickets } from './bookings.js';
 import { noFilters, parseFilters, validateEvent } from './event-input.js';
 import { parseListOptions, readList } from './pagination.js';
@@ -51,17 +52,7 @@ export function createEventsRouter(db: DatabaseSync) {
     ON CONFLICT(event_code) DO NOTHING
     RETURNING ${eventFields}
   `);
-  const upcoming = `
-    FROM events
-    WHERE starts_at_ms > :now
-      AND (:name IS NULL OR instr(lowercase(name), :name) > 0)
-      AND (:venue IS NULL OR instr(lowercase(venue), :venue) > 0)
-      AND (:category IS NULL OR lowercase(category) = :category)
-      AND (:fromDate IS NULL OR starts_at_ms >= :fromDate)
-      AND (:toDate IS NULL OR starts_at_ms <= :toDate)
-      AND (:minPrice IS NULL OR price_paise >= :minPrice)
-      AND (:maxPrice IS NULL OR price_paise <= :maxPrice)
-  `;
+  const upcoming = `FROM events WHERE starts_at_ms > :now AND ${eventFilterSql}`;
 
   router.post('/', requireAdmin, (request, response) => {
     const input = validateEvent(request.body ?? {});

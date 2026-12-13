@@ -47,7 +47,7 @@ export function validateEvent(body: Record<string, unknown>) {
   };
 }
 
-type EventFilters = {
+export type EventFilters = {
   name: string | null;
   venue: string | null;
   category: string | null;

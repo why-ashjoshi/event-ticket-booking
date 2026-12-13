@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import express from 'express';
+import { createAnalyticsRouter } from './analytics.js';
 import { createAuthRouter } from './auth.js';
 import { requireUser } from './authentication.js';
 import { createBookingsRouter } from './booking-routes.js';
@@ -20,7 +21,8 @@ export function createApp(db: DatabaseSync) {
   const signingKey = loadSigningKey();
   app.use('/api', rateLimit(db, 'api'), express.json());
   app.use('/api/auth', createAuthRouter(db, signingKey));
-  app.use(['/api/events', '/api/bookings'], requireUser(db, signingKey));
+  app.use(['/api/events', '/api/bookings', '/api/admin'], requireUser(db, signingKey));
+  app.use('/api/admin/analytics', createAnalyticsRouter(db));
   app.use('/api/events', createEventsRouter(db));
   app.use('/api/bookings', createBookingsRouter(db));
 
