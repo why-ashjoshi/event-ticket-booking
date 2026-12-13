@@ -48,6 +48,20 @@ These captures use synthetic accounts and events in a disposable database. The m
 
 The combined build needs a Node.js 24 process and a persistent, writable volume for `DATABASE_PATH` and SQLite journal files. Build both packages with development dependencies installed. Run `npm --prefix backend run start:full` on the host's `PORT`. Serve the app and API together over HTTPS, preserve the original request host and set `NODE_ENV=production` with a stable, randomly generated `JWT_SECRET` of at least 32 bytes in the host's secret settings. On hosted platforms without shell access, optionally set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in environment secrets to seed an organizer account on startup. The repository includes a Node.js 24 [Dockerfile](Dockerfile) and [render.yaml](render.yaml) Blueprint (note that Render's free plan uses an ephemeral filesystem that resets on redeploy/sleep unless upgraded with a persistent disk). See [booking emails](#booking-emails) before enabling SMTP. The default writes private local previews. No hosted service is required for local review.
 
+### Demo events
+
+On Render, a new SQLite database starts with [six upcoming events](docs/screenshots/demo-events.png) scheduled 3 to 30 days after creation. Five have seats available, including the free Indie Game Jam. City Street League starts sold out so buyers can try the waitlist. These are ordinary events and appear in analytics.
+
+The initial schema transaction inserts the catalogue once. Reopening the same database preserves edits, seat counts and deletions. A reset creates a new catalogue with new dates. It cannot recover previous accounts or bookings.
+
+The Blueprint sets `SEED_DEMO_EVENTS=true`. When the setting is absent, the server uses [Render's built-in RENDER variable](https://render.com/docs/environment-variables). Set `SEED_DEMO_EVENTS=false` to disable the sample events. For a local preview after building, use a new database filename and run these commands from the repository root.
+
+```powershell
+$env:SEED_DEMO_EVENTS = "true"
+$env:DATABASE_PATH = "data/demo.sqlite"
+npm.cmd --prefix backend run start:full
+```
+
 ## Run the backend
 
 Install Node.js 24 with npm. From the repository root, run these commands in PowerShell:
@@ -84,7 +98,7 @@ The access token stays in memory. The browser handles the HttpOnly refresh cooki
 
 ### Try the customer journey
 
-The catalogue uses real API data. A fresh database starts empty. Use the [admin workflow](#manage-events-as-an-admin) to create a future event with available seats.
+The catalogue uses real API data. Try the [demo events](#demo-events) on a fresh database or follow the [admin workflow](#manage-events-as-an-admin) to create your own.
 
 1. **Explore** lists up to 12 upcoming events per page. Search by event name or open **Filters** for venue, exact category, local start and end dates, and minimum and maximum prices in INR. Sort by date or price in either direction. The URL preserves the search, filters, ordering and page.
 2. **Book** opens a review dialog. Select a whole number of tickets and check the estimated total. The receipt shows the booking reference and the actual price recorded by the API. Events that have started, sold out or reserved seats for the waitlist cannot be booked directly.
@@ -677,3 +691,5 @@ Codex wrote tests and implemented the waitlist, ticket downloads, scanner, admis
 During final review, Codex fixed Swagger asset loading in a hidden directory, added tests and a combined startup option, reran both suites and checked the browser workflows. It also prepared screenshots, the [test report](TEST_REPORT.md), this documentation and the local Git bundle.
 
 Following the Codex review, Antigravity re-verified the backend and frontend typechecks, ESLint, builds and all 324 tests, added the [GitHub Actions CI workflow](.github/workflows/ci.yml), added the Node.js 24 [Dockerfile](Dockerfile), [render.yaml](render.yaml) Blueprint, and optional `ADMIN_EMAIL`/`ADMIN_PASSWORD` startup seeding (`backend/src/bootstrap-admin.ts`), and prepared the final Git bundle and GitHub submission steps.
+
+I requested a default catalogue after a Render reset. Codex wrote the tests, sample event data and startup logic, then checked the six event cards and mobile checkout locally in Chrome.
