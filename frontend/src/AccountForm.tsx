@@ -52,6 +52,10 @@ export function AccountForm({ signup, auth }: { signup: boolean, auth: Session }
           setError('root', { message: 'Invalid email or password.' })
           return
         }
+        if (failure.status === 403) {
+          setError('root', { message: 'Your request was blocked. Reopen eventmaxx in a new tab and try again.' })
+          return
+        }
         if (failure.retryAfter) {
           setDelay(failure.retryAfter)
           return
@@ -96,8 +100,8 @@ export function AccountForm({ signup, auth }: { signup: boolean, auth: Session }
       state?.email && !isSubmitted ? 'Account created! Sign in to continue.' : 'Sign in to your eventmaxx account.'}</p>
     <form noValidate onSubmit={handleSubmit(submit)}>
       {field('email', 'you@example.com')}
-      {field('password', signup ? 'Create a password' : 'Enter your password')}
-      {signup && field('confirmation', 'Re-enter your password')}
+      {field('password', signup ? 'New password' : 'Your password')}
+      {signup && field('confirmation', 'Type it again')}
       {errors.root && <p className="notice" role="alert">{errors.root.message}</p>}
       {delay > 0 && <p className="notice">Please try again in {delay} seconds.</p>}
       <button className="primary" type="submit" disabled={isSubmitting || delay > 0}>
