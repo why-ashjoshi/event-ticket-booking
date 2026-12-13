@@ -81,6 +81,16 @@ describe('API documentation', () => {
     expect(spec.paths['/api/events/{id}'].delete.responses[204].content).toBeUndefined();
   });
 
+  it('shows the booking status and available seats before and after cancellation', async () => {
+    const spec = await document();
+    const purchase = spec.paths['/api/events/{id}/book'].post.responses[201].content['application/json'].example;
+    const cancellation = spec.paths['/api/bookings/{id}/cancel'].post.responses[200].content['application/json'].example;
+    expect(purchase).toMatchObject({ booking: { status: 'confirmed', tickets: 2 }, seatsAvailable: 58 });
+    expect(cancellation).toEqual({
+      booking: { ...purchase.booking, status: 'cancelled' }, seatsAvailable: 60,
+    });
+  });
+
   it('runs the published request examples through checkout, retry, history and cancellation', async () => {
     const spec = await document();
     await SwaggerParser.dereference(spec, { resolve: { external: false } });
