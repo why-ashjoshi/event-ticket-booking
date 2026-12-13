@@ -5,6 +5,7 @@ import { CalendarDays, MapPin, Search, Ticket } from 'lucide-react'
 import type { Session } from '../api/session'
 import { api, formatDate, money, pageNumber, ServiceError, useStarted, type Booking, type Pagination } from './data'
 import { LoadError, Modal, Pages, useCooldown } from './Shared'
+import { Tickets } from './Tickets'
 
 function Cancel({ booking, auth, close }: { booking: Booking, auth: Session, close: () => void }) {
   const cache = useQueryClient()
@@ -34,7 +35,7 @@ function Cancel({ booking, auth, close }: { booking: Booking, auth: Session, clo
   </Modal>
 }
 
-function BookingRow({ booking, open }: { booking: Booking, open: () => void }) {
+function BookingRow({ booking, open, auth }: { booking: Booking, open: () => void, auth: Session }) {
   const { event, tickets, canCancel, status, redeemedTickets } = booking
   const started = useStarted(event.startsAt)
   const cancelled = status === 'cancelled'
@@ -50,8 +51,9 @@ function BookingRow({ booking, open }: { booking: Booking, open: () => void }) {
     <div className="booking-total">
       <span>{tickets} {tickets === 1 ? 'ticket' : 'tickets'} × {money(booking.ticketPrice)}</span>
       <strong>{money(booking.totalPrice)}</strong>
+      <Tickets auth={auth} booking={booking} />
       {!cancelled && (started || redeemedTickets.length > 0 || !canCancel ?
-        <small>{redeemedTickets.length ? 'Ticket redeemed' : started ? 'Event started' : 'Cancellation unavailable'}</small> :
+        <small>{redeemedTickets.length ? 'Cancellation locked after check-in' : started ? 'Event started' : 'Cancellation unavailable'}</small> :
         <button className="outline-btn" onClick={open}>Cancel booking</button>)}
     </div>
   </article>
@@ -65,8 +67,9 @@ export function History({ auth }: { auth: Session }) {
   const reference = params.get('bookingReference') ?? ''
   const query = new URLSearchParams({ page: String(page), limit: '12' })
   if (reference) query.set('bookingReference', reference)
-  const list = useQuery({
+  const list = useQuery<{ bookings: Booking[], pagination: Pagination }>({
     queryKey: ['bookings', query.toString()],
+    refetchInterval: state => state.state.error ? false : 20000,
     queryFn: ({ signal }) => api<{ bookings: Booking[], pagination: Pagination }>(auth, '/api/bookings/me?' + query, { signal }),
   })
   function search(event: FormEvent<HTMLFormElement>) {
@@ -93,7 +96,7 @@ export function History({ auth }: { auth: Session }) {
     {list.isPending ? <p role="status">Loading bookings…</p> : list.isError ?
       <LoadError error={list.error} retry={list.refetch} /> : <>
         {list.data.bookings.length ? list.data.bookings.map(booking =>
-          <BookingRow key={booking.id} booking={booking} open={() => select(booking)} />) :
+          <BookingRow key={booking.id} booking={booking} auth={auth} open={() => select(booking)} />) :
           <div className="empty"><Ticket size={36} /><h3>{reference ? 'No matching booking' : 'No bookings yet'}</h3>
             <Link className="buy" to="/events">Explore events</Link></div>}
         <Pages info={list.data.pagination} />
