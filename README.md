@@ -46,7 +46,7 @@ These captures use synthetic accounts and events in a disposable database. The m
 
 ## Hosting considerations
 
-The combined build needs a Node.js 24 process and a persistent, writable volume for `DATABASE_PATH` and SQLite journal files. Build both packages with development dependencies installed. Run `npm --prefix backend run start:full` on the host's `PORT`. Serve the app and API together over HTTPS, preserve the original request host and set `NODE_ENV=production` with a stable, randomly generated `JWT_SECRET` of at least 32 bytes in the host's secret settings. See [booking emails](#booking-emails) before enabling SMTP. The default writes private local previews. No hosted service is required for local review.
+The combined build needs a Node.js 24 process and a persistent, writable volume for `DATABASE_PATH` and SQLite journal files. Build both packages with development dependencies installed. Run `npm --prefix backend run start:full` on the host's `PORT`. Serve the app and API together over HTTPS, preserve the original request host and set `NODE_ENV=production` with a stable, randomly generated `JWT_SECRET` of at least 32 bytes in the host's secret settings. On hosted platforms without shell access, optionally set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in environment secrets to seed an organizer account on startup. The repository includes a Node.js 24 [Dockerfile](Dockerfile) and [render.yaml](render.yaml) Blueprint (note that Render's free plan uses an ephemeral filesystem that resets on redeploy/sleep unless upgraded with a persistent disk). See [booking emails](#booking-emails) before enabling SMTP. The default writes private local previews. No hosted service is required for local review.
 
 ## Run the backend
 
@@ -676,4 +676,4 @@ Codex wrote tests and implemented the waitlist, ticket downloads, scanner, admis
 
 During final review, Codex fixed Swagger asset loading in a hidden directory, added tests and a combined startup option, reran both suites and checked the browser workflows. It also prepared screenshots, the [test report](TEST_REPORT.md), this documentation and the local Git bundle.
 
-Following the Codex review, Antigravity re-verified the backend and frontend typechecks, ESLint, builds and all 324 tests, added the [GitHub Actions CI workflow](.github/workflows/ci.yml) and prepared the final Git bundle and GitHub submission steps.
+Following the Codex review, Antigravity re-verified the backend and frontend typechecks, ESLint, builds and all 324 tests, added the [GitHub Actions CI workflow](.github/workflows/ci.yml), added the Node.js 24 [Dockerfile](Dockerfile), [render.yaml](render.yaml) Blueprint, and optional `ADMIN_EMAIL`/`ADMIN_PASSWORD` startup seeding (`backend/src/bootstrap-admin.ts`), and prepared the final Git bundle and GitHub submission steps.

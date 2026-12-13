@@ -1,0 +1,10 @@
+.git
+.github
+prompts
+docs
+**/node_modules
+**/dist
+backend/data
+*.sqlite*
+.env
+*.log

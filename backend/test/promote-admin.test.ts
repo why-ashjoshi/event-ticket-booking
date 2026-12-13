@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { bootstrapAdminFromEnv } from '../src/bootstrap-admin.js';
 import { openDatabase } from '../src/database.js';
 
 describe('Local admin setup', () => {
@@ -51,5 +52,26 @@ describe('Local admin setup', () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('Register this email before promoting it.');
     expect(db.prepare('SELECT id FROM users').all()).toEqual([]);
+  });
+
+  it('seeds a configured admin account idempotently from environment variables', async () => {
+    await bootstrapAdminFromEnv(db, {});
+    expect(db.prepare('SELECT id FROM users').all()).toEqual([]);
+
+    await bootstrapAdminFromEnv(db, {
+      ADMIN_EMAIL: ' Organizer@example.com ',
+      ADMIN_PASSWORD: 'AdminPassword123!',
+    });
+    await bootstrapAdminFromEnv(db, {
+      ADMIN_EMAIL: 'organizer@example.com',
+      ADMIN_PASSWORD: 'DifferentPassword999!',
+    });
+
+    const app = createApp(db);
+    const login = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'organizer@example.com', password: 'AdminPassword123!' })
+      .expect(200);
+    expect(login.body.user.role).toBe('admin');
   });
 });

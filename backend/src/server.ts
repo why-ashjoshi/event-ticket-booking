@@ -2,6 +2,7 @@ import { createApp } from './app.js';
 import { accessSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
+import { bootstrapAdminFromEnv } from './bootstrap-admin.js';
 import { openDatabase } from './database.js';
 import { createDelivery } from './email/delivery.js';
 import { startEmailWorker } from './email/worker.js';
@@ -14,6 +15,7 @@ const frontendDir = process.argv.includes('--with-frontend')
   ? fileURLToPath(new URL('../../frontend/dist/', import.meta.url)) : undefined;
 if (frontendDir) accessSync(join(frontendDir, 'index.html'));
 const db = openDatabase();
+await bootstrapAdminFromEnv(db);
 let stopWorker: ReturnType<typeof startEmailWorker> | undefined;
 const server = createApp(db, log, frontendDir).listen(port, () => {
   stopWorker = startEmailWorker(db, delivery, log);
