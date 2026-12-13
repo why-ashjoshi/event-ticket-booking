@@ -39,6 +39,7 @@ describe('API documentation', () => {
     });
     const expected = [
       'GET /api/health', 'POST /api/auth/register', 'POST /api/auth/login',
+      'POST /api/auth/refresh', 'POST /api/auth/logout', 'POST /api/auth/logout-all',
       'GET /api/events', 'GET /api/events/search', 'POST /api/events',
       'PUT /api/events/{id}', 'DELETE /api/events/{id}', 'POST /api/events/{id}/add-seats',
       'POST /api/events/{id}/book', 'GET /api/bookings/me', 'POST /api/bookings/{id}/cancel',
@@ -68,9 +69,12 @@ describe('API documentation', () => {
         }
       }
       operationIds.add(operation.operationId);
-      const isPublic = path === '/api/health' || path.startsWith('/api/auth/');
-      expect(operation.security ?? spec.security).toEqual(isPublic ? [] : [{ bearerAuth: [] }]);
-      if (!isPublic) expect(operation.responses[401]).toBeDefined();
+      const publicRoute = ['/api/health', '/api/auth/register', '/api/auth/login'].includes(path);
+      const auth = operation.security ?? spec.security;
+      if (path === '/api/auth/refresh') expect(auth).toEqual([{ refreshCookie: [] }]);
+      else if (path === '/api/auth/logout') expect(auth).toEqual([{ refreshCookie: [] }, { bearerAuth: [] }, {}]);
+      else expect(auth).toEqual(publicRoute ? [] : [{ bearerAuth: [] }]);
+      if (!publicRoute && path !== '/api/auth/logout') expect(operation.responses[401]).toBeDefined();
       if (path !== '/api/health') {
         expect(operation.responses[429]).toBeDefined();
         expect(operation.responses[503]).toBeDefined();
@@ -80,6 +84,13 @@ describe('API documentation', () => {
       }
     }
     expect(operationIds.size).toBe(expected.length);
+    expect(spec.components.securitySchemes.refreshCookie).toMatchObject({
+      type: 'apiKey', in: 'cookie', name: 'refreshToken',
+    });
+    for (const operation of ['login', 'refresh', 'logout', 'logout-all']) {
+      const responses = spec.paths['/api/auth/' + operation].post.responses;
+      expect((responses[200] ?? responses[204]).headers['Set-Cookie']).toBeDefined();
+    }
     await SwaggerParser.validate(spec, { resolve: { external: false } });
   });
 

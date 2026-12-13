@@ -29,7 +29,7 @@ describe('POST /api/auth/login', () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  it('authenticates a saved account and signs a one-hour token for its ID', async () => {
+  it('authenticates a saved account and signs a 15-minute token for its session', async () => {
     const registered = await request(app).post('/api/auth/register').send(credentials).expect(201);
     db.close();
     db = openDatabase(join(directory, 'test.sqlite'));
@@ -44,7 +44,9 @@ describe('POST /api/auth/login', () => {
       audience: 'booking-api',
     });
     expect(payload.sub).toBe(String(registered.body.user.id));
-    expect(payload.exp! - payload.iat!).toBe(3600);
+    expect(payload.exp! - payload.iat!).toBe(900);
+    expect(payload.sid).toEqual(expect.any(String));
+    expect(payload.jti).toEqual(expect.any(String));
     expect(payload).not.toHaveProperty('password');
     expect(payload).not.toHaveProperty('password_hash');
   });
