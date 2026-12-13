@@ -69,6 +69,16 @@ Use two independent browser profiles for the organizer and buyer. Tabs sharing a
 3. Cancel the purchase in **My bookings**. Confirm that the cancelled record remains and that both seats return if there is no waitlist.
 4. As the organizer, refresh and verify that booking history prevents deletion. Add three seats and verify five available. Create and delete a separate unused event.
 
+### Waitlist, QR admission and reports
+
+Use two separate browser profiles to try the full workflow. For a quick check-in demo, schedule a two-seat event starting in 45 minutes. The organizer can book both seats from **Explore**.
+
+1. In the buyer profile, choose **Join waitlist** on the sold-out event. Enter the group size and agree to automatic booking at the price when joining. The group keeps its place as a unit. **Waitlist** shows pending requests and positions, refreshes every 15 seconds while entries are pending and offers a confirmed withdrawal.
+2. In the organizer profile, cancel the original booking. The first waiting group receives a confirmed booking once enough seats open. The local email worker writes a promotion preview in the default preview mode. In the buyer profile, open **My bookings** and choose **Show tickets**. Each ticket has a separate QR code and PNG download. Keep the codes private.
+3. In **Admin → Check-in**, select the event. The list includes events that have started. Scan a QR with the camera, upload its image, or paste the complete decoded ticket code. Image decoding runs in the browser. For camera access use localhost or HTTPS and allow camera permission.
+4. Choose **Verify ticket**. During the admission window, choose **Redeem ticket** and wait for **Admitted** before letting a person in. The window starts two hours before the event and closes six hours after its start. A repeat redemption fails. After any ticket in a booking is used, cancellation is unavailable for the whole booking.
+5. Open **Admin → Analytics** to review revenue, capacity, attendance, cancellations and the five best-selling events. Totals cover the complete filtered set even when the event table spans several pages. Use **Refresh report** after changes in another session.
+
 ### Frontend configuration and checks
 
 Vite forwards `/api`, `/api-docs` and `/openapi.json` to `http://127.0.0.1:3000` and preserves the browser's Host header for origin checks. If your backend uses another port, set `$env:API_TARGET = 'http://127.0.0.1:3001'` before starting Vite. Keep credentials and signing keys in the backend.
@@ -605,5 +615,7 @@ I chose the eventmaxx name, palette and retro pixel-art direction. Codex designe
 Codex wrote the customer journey tests and implemented the event dashboard, original category illustrations, search, sorting, pagination, checkout, booking history and cancellation. It checked responsive layouts and exercised a lost booking response, reference lookup with a second account and seat restoration in Chrome using temporary test data.
 
 Codex wrote the admin interface tests, built the event list, shared editor, live preview, seat and deletion controls, and checked the two-account walkthrough in Chrome at desktop and phone widths against the Express API and a disposable SQLite database.
+
+Codex wrote tests and implemented the waitlist, ticket downloads, scanner, admission workflow and analytics. Chrome checks used a temporary database, local email previews, real generated ticket PNGs and a simulated camera stream. Physical camera hardware was not tested.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.
