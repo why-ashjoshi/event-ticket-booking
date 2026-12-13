@@ -1,5 +1,5 @@
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { createTransport } from 'nodemailer';
 import { emailMode } from './outbox.js';
@@ -12,8 +12,7 @@ export interface Delivery {
 
 // Accept a single mailbox, never a display name, address list or extra header.
 export function singleMailbox(value: string) {
-  return /^[^\s@,;:<>()"\\[\]]+@[^\s@,;:<>()"\\[\]]+\.[^\s@,;:<>()"\\[\]]+$/u.test(value)
-    && !/[\u0000-\u001f\u007f]/.test(value);
+  return !/[\u0000-\u001f\u007f,;:<>()"\\\[\]]/.test(value) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
 function preview(directory: string): Delivery {
@@ -25,7 +24,7 @@ function preview(directory: string): Delivery {
       if (!Buffer.isBuffer(result.message)) throw new Error('Expected a buffered message.');
       await mkdir(directory, { recursive: true, mode: 0o700 });
       const temp = join(directory, randomUUID() + '.tmp');
-      const filename = join(directory, message.messageId.slice(1, 37) + '.eml');
+      const filename = join(directory, createHash('sha256').update(message.messageId).digest('hex') + '.eml');
       try {
         await writeFile(temp, result.message, { flag: 'wx', mode: 0o600 });
         await rename(temp, filename);

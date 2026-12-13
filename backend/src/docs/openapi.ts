@@ -172,6 +172,7 @@ export const openapi: API.Document = {
       '**Try it out** sends live requests to this server. Use a test account and test events.',
       'The API allows ' + limits.api + ' requests per IP per minute. Login, registration and checkout also have separate limits.',
       'Errors include a JSON error message and an X-Error-Code header. Malformed JSON returns 400 (INVALID_JSON).',
+      'Confirmed purchases, cancellations and waitlist promotions queue an email for the buyer. Delivery happens after commit. Local previews are the default.',
     ].join('\n\n'),
   },
   servers: [{ url: '/' }],

@@ -21,11 +21,19 @@ function claim(db: DatabaseSync, mode: Delivery['mode'], now: number) {
     ORDER BY available_at_ms, id LIMIT 1
   `).get(mode, now);
   if (!candidate) return;
+  if (Number(candidate.attempts) >= maxAttempts) {
+    // A crash on the final send leaves its outcome unknown. Close the lease without resending.
+    return db.prepare(`
+      UPDATE email_outbox SET status = 'failed', completed_at_ms = ?
+      WHERE id = ? AND status = 'sending' AND attempts = ? AND available_at_ms <= ?
+      RETURNING id, attempts, status
+    `).get(now, candidate.id, candidate.attempts, now);
+  }
   // Only one worker can advance this attempt. An expired lease is reclaimable after a crash.
   return db.prepare(`
     UPDATE email_outbox SET status = 'sending', attempts = attempts + 1, available_at_ms = ?
     WHERE id = ? AND attempts = ? AND status IN ('pending', 'sending') AND available_at_ms <= ?
-    RETURNING id, attempts, kind, message_key, payload
+    RETURNING id, attempts, status, kind, message_key, payload
   `).get(now + leaseMs, candidate.id, candidate.attempts, now);
 }
 
@@ -34,10 +42,14 @@ export async function deliverNext(db: DatabaseSync, delivery: Delivery, log: Log
   if (!job) return false;
   const jobId = Number(job.id);
   const attempt = Number(job.attempts);
+  if (job.status === 'failed') {
+    log({ level: 'error', event: 'email.failed', jobId, attempt });
+    return true;
+  }
   let status: 'sent' | 'previewed' | 'pending' | 'failed' = 'failed';
   try {
     const mail = renderEmail(job.kind as EmailKind, String(job.message_key), JSON.parse(String(job.payload)));
-    if (attempt <= maxAttempts && singleMailbox(mail.to)) {
+    if (singleMailbox(mail.to)) {
       await delivery.send(mail);
       status = delivery.mode === 'smtp' ? 'sent' : 'previewed';
     }

@@ -1,6 +1,6 @@
 # Event Ticket Booking System
 
-An Incubyte TDD assessment for a full-stack event booking application. The Express API supports registration, JWT login, admin event management, search, ticket purchases, booking history, cancellation, QR check-in and admin analytics using file-backed SQLite. Vitest and Supertest exercise the API and its access controls.
+An Incubyte TDD assessment for a full-stack event booking application. The Express API supports registration, JWT login, admin event management, search, ticket purchases, waitlists, email notifications, booking history, cancellation, QR check-in and admin analytics using file-backed SQLite. Vitest and Supertest exercise the API and its access controls.
 
 ## Run the backend
 
@@ -293,6 +293,47 @@ To leave before confirmation, run `Invoke-RestMethod -Method Delete -Uri "$api/w
 
 Run `npm.cmd test -- test/waitlist.test.ts` from `backend` to exercise these rules.
 
+## Booking emails
+
+The server queues a confirmation after checkout, a cancellation notice after successful cancellation, and a waitlist confirmation when a group receives seats. Joining the queue alone sends nothing. Each message goes to the affected account's registered email. A waitlist promotion generates one confirmation. An idempotent checkout replay generates no additional message.
+
+The HTML and plain-text versions include the booking reference, event name, venue, UTC start, ticket quantity and total in INR. QR codes remain behind authenticated API access. An API success confirms the database change. Delivery runs separately.
+
+### Preview locally
+
+The default `EMAIL_MODE=preview` needs no provider or credentials. Start the backend and book a ticket using Swagger UI. After a few seconds, open the latest `.eml` file in an email viewer. From the `backend` directory, you can find the files with this PowerShell command.
+
+```powershell
+Get-ChildItem -Path .\data\mail -Filter *.eml | Sort-Object LastWriteTime -Descending
+```
+
+Use `EMAIL_PREVIEW_DIR` to choose another private directory. Preview files contain addresses and booking details. The default directory is ignored by Git. Keep these files out of public folders and submission materials.
+
+### Send via SMTP
+
+Only enable SMTP for accounts intended to receive mail. Set the variables below in the server environment, or copy the example into an untracked `backend/.env` file and replace the placeholders locally. From `backend`, run `npm.cmd run build` followed by `node --env-file=.env dist/server.js` for that file. Use the provider's authorized sender address.
+
+```dotenv
+EMAIL_MODE=smtp
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USER=replace-with-provider-username
+SMTP_PASS=replace-with-provider-password
+EMAIL_FROM=tickets@example.com
+```
+
+Port 465 uses TLS from the start. Other ports require STARTTLS. The default port is 587. The server validates configuration at startup. SMTP connections occur when a message is ready. Workers process only jobs created for their configured mode, so switching to SMTP leaves old preview jobs local. Use the same mode for all server instances sharing the database.
+
+### Delivery and retries
+
+- SQLite schema version 10 adds `email_outbox`. Existing bookings receive no retroactive email. The booking transaction also saves the message details, so a rollback removes both changes.
+- A worker polls every second and claims a message for five minutes. It releases the database lock before delivery. Other workers skip that claim. A cancellation waits for any earlier confirmation for the same booking to finish or exhaust its retries.
+- After a delivery failure, the next attempts run after 1, 2, 4 and 8 minutes. After five attempts the job is marked `failed`. Unsafe recipient lists fail immediately. A restart preserves pending jobs.
+- The worker reuses a stable Message-ID on retry. A crash after SMTP acceptance and before the database update can still cause duplicate delivery. A `sent` status means the SMTP server accepted the message. Inbox placement depends on the provider.
+- Logs include the job ID, attempt and outcome. They omit addresses, message bodies and raw SMTP errors. Successful jobs clear their stored payload. Failed jobs retain their snapshot in the private database.
+
+To investigate a failed job, match the log's `jobId` to `email_outbox.id`. Inspect the status and attempt count locally before deciding whether to resubmit. Run `npm.cmd test -- test/email.test.ts test/email-delivery.test.ts` to test the queue, templates and retries without contacting an SMTP provider.
+
 ## Find a booking by reference
 
 Each successful purchase receives one server-generated reference such as `BK-7K9M-P4RX-2W6H`, regardless of ticket quantity. An idempotent retry returns the same reference. It remains visible after cancellation. A new purchase gets a new reference. On startup, the version 7 database upgrade assigns references to existing bookings, including cancelled ones.
@@ -457,5 +498,7 @@ Codex wrote the centralized error handling tests, implemented the shared middlew
 Codex wrote the structured logging tests and implemented request IDs, JSON logs, level filtering and OpenAPI response headers. It matched 44 responses to individual log records on a local production-mode server using an in-memory database, including concurrent requests and a rate-limited login.
 
 Codex wrote waitlist tests and implemented the database upgrade, private queue endpoints, automatic booking and Swagger documentation. It fixed a migration issue affecting early event-only databases, checked the workflow in Chrome and verified queue order and capacity across two local API servers sharing one temporary database.
+
+Codex wrote the email tests and implemented the SQLite outbox, HTML and plain-text templates, preview files, SMTP delivery and retry worker. It verified all three messages against a local STARTTLS inbox with synthetic accounts, checked the HTML at two screen widths and fixed attempt counting after an interrupted final send.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.
