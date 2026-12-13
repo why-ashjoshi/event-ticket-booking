@@ -45,6 +45,7 @@ describe('API documentation', () => {
       'GET /api/bookings/{id}/tickets/{ticketNumber}/qr',
       'POST /api/events/{id}/tickets/verify', 'POST /api/events/{id}/tickets/redeem',
       'GET /api/admin/analytics',
+      'POST /api/events/{id}/waitlist', 'GET /api/waitlist/me', 'DELETE /api/waitlist/{id}',
     ];
     const operationIds = new Set<string>();
     for (const entry of expected) {
@@ -74,7 +75,7 @@ describe('API documentation', () => {
         expect(operation.responses[429]).toBeDefined();
         expect(operation.responses[503]).toBeDefined();
       }
-      if (path.startsWith('/api/events') && verb !== 'GET' && !path.endsWith('/book')) {
+      if (path.startsWith('/api/events') && verb !== 'GET' && !path.endsWith('/book') && !path.endsWith('/waitlist')) {
         expect(operation.responses[403]).toBeDefined();
       }
     }
