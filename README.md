@@ -28,7 +28,7 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Open [eventmaxx](http://localhost:5173). The header checks `/api/health`. Use the refresh button to check again after starting the backend. **API docs** in the footer opens Swagger UI through the same proxy.
+Open [eventmaxx](http://localhost:5173). The sign-in screen checks `/api/health`. Use the refresh button to check again after starting the backend. **API docs** in the sign-in footer opens Swagger UI through the same proxy.
 
 1. Choose **Create account**. Enter an email address, a password and the same password again. Only the email and password go to the server. Registration always creates an ordinary user.
 2. Sign in with the prefilled email and your password. The app returns to the requested protected page or opens `/events`.
@@ -38,16 +38,42 @@ The access token stays in memory. The browser handles the HttpOnly refresh cooki
 
 ### Try the customer journey
 
-The catalogue uses real API data. A fresh database starts empty. To try a purchase, use an admin account in Swagger UI to create a future event with available seats. The admin screens are planned for a later phase.
+The catalogue uses real API data. A fresh database starts empty. Use the [admin workflow](#manage-events-as-an-admin) to create a future event with available seats.
 
 1. **Explore** lists up to 12 upcoming events per page. Search by event name or open **Filters** for venue, exact category, local start and end dates, and minimum and maximum prices in INR. Sort by date or price in either direction. The URL preserves the search, filters, ordering and page.
 2. **Book** opens a review dialog. Select a whole number of tickets and check the estimated total. The receipt shows the booking reference and the actual price recorded by the API. Events that have started, sold out or reserved seats for the waitlist cannot be booked directly.
 3. If the connection drops, use **Retry booking** inside the same dialog. This reuses the original idempotency key. Closing the dialog or reloading ends that attempt. Check **My bookings** before starting another purchase.
 4. **My bookings** lists the signed-in user's purchases and lets them look up a reference. Confirm cancellation to release every ticket in an eligible booking. The cancelled entry remains in history. TanStack Query refreshes the affected lists after changes. Waitlisted groups can receive released seats automatically.
 
+### Manage events as an admin
+
+Register a separate organizer account. From the `backend` directory, run the following command with that account's registered email. Use the same database path as the server. This grants admin privileges to the selected account.
+
+```powershell
+npm.cmd run admin:promote -- organizer@example.com
+```
+
+Sign in or reload the browser to refresh the account role. Choose **Admin** in the navigation or open [Manage events](http://localhost:5173/admin/events). Ordinary users cannot open the admin screens. Express also checks the role for every management request.
+
+- **Create event** shows a live preview. Enter a unique code, name, category, venue, future date and time, ticket price in INR and initial seat count. The form identifies your browser’s time zone and saves a UTC timestamp. Zero price means free admission. Zero seats means sold out.
+- **Edit** sends only changed details. Seat availability is managed separately. Search the upcoming list by name, use the page controls or refresh to see recent sales.
+- **Add seats** accepts a positive whole number. Confirm the increase once. The result reports availability after waitlist processing. If the connection drops, check current inventory before adding seats again.
+- **Delete** asks for confirmation. An event with booking history stays in the system even when all its bookings were cancelled.
+
+### Two-account walkthrough
+
+Use two independent browser profiles for the organizer and buyer. Tabs sharing a session synchronize account changes.
+
+1. As the organizer, create a future event with two seats and a distinctive venue. Edit the price to ₹450.25. Try reusing its event code and check that the form retains the draft and explains the conflict.
+2. As the buyer, confirm that the admin URL is blocked. Filter by venue in **Explore**, book both tickets and verify the ₹900.50 receipt and disabled **Book** button.
+3. Cancel the purchase in **My bookings**. Confirm that the cancelled record remains and that both seats return if there is no waitlist.
+4. As the organizer, refresh and verify that booking history prevents deletion. Add three seats and verify five available. Create and delete a separate unused event.
+
+### Frontend configuration and checks
+
 Vite forwards `/api`, `/api-docs` and `/openapi.json` to `http://127.0.0.1:3000` and preserves the browser's Host header for origin checks. If your backend uses another port, set `$env:API_TARGET = 'http://127.0.0.1:3001'` before starting Vite. Keep credentials and signing keys in the backend.
 
-Run checks from `frontend`. Component tests use controlled health and authentication responses and work without a running API.
+Run checks from `frontend`. Component tests use controlled API responses and work without a running server.
 
 | Command | Purpose |
 | --- | --- |
@@ -577,5 +603,7 @@ Codex planned the frontend, scaffolded React, TypeScript, Tailwind and the test 
 I chose the eventmaxx name, palette and retro pixel-art direction. Codex designed the concert scene and ticket interface, wrote the registration, login and session tests and implemented the forms, validation, session renewal, route checks and sign-out. Codex used Chrome and a temporary SQLite database to check browser behavior.
 
 Codex wrote the customer journey tests and implemented the event dashboard, original category illustrations, search, sorting, pagination, checkout, booking history and cancellation. It checked responsive layouts and exercised a lost booking response, reference lookup with a second account and seat restoration in Chrome using temporary test data.
+
+Codex wrote the admin interface tests, built the event list, shared editor, live preview, seat and deletion controls, and checked the two-account walkthrough in Chrome at desktop and phone widths against the Express API and a disposable SQLite database.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.
