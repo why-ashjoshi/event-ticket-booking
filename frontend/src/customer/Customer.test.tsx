@@ -68,7 +68,7 @@ it('combines all seven filters, inclusive local days, sorting and pagination in 
   events.mockImplementation(() => Response.json({ events: [gig], pagination: { ...pagination, total: 15, totalPages: 2 } }))
   visit('/events?name=Pop')
   await screen.findByText('Pixel Pop')
-  await click(/filters/i)
+  await click(/^filters/i)
   change('Venue', 'Pune')
   change('Category', 'Music')
   change('From date', '2099-01-31')
