@@ -173,7 +173,7 @@ Invoke-RestMethod -Method Post -Uri "$eventUrl/add-seats" -Headers $headers -Con
 | --- | --- |
 | `PUT /api/events/:id` | Accepts a complete edit or just the changed details. Omitted fields retain their values. A duplicate event code or a seat count that differs from current availability returns 409. |
 | `POST /api/events/:id/add-seats` | Adds a positive whole number of seats in a single database operation. Both this endpoint and PUT return 200 with the updated `event`. |
-| `DELETE /api/events/:id` | Returns 204 on deletion. A booking reference that prevents deletion returns 409. Deleted IDs are retired so a retried request cannot delete a replacement event. |
+| `DELETE /api/events/:id` | Returns 204 on deletion. Events with booking history return 409. Deleted IDs are retired so a retried request cannot delete a replacement event. |
 
 All three operations require admin access. Invalid IDs and invalid input return 400, missing authentication returns 401, ordinary accounts receive 403, and missing events return 404.
 
@@ -189,7 +189,7 @@ $purchase.booking
 $purchase.seatsAvailable
 ```
 
-The API returns 201 with `booking` and `seatsAvailable`. The booking contains `id`, `userId`, `eventId`, `tickets`, `ticketPrice`, `totalPrice`, `bookedAt` in UTC and `status`. The authenticated account and the event's current price determine the buyer and amount. A later price edit preserves the original total.
+The API returns 201 with `booking` and `seatsAvailable`. The booking contains `id`, `bookingReference`, `userId`, `eventId`, `tickets`, `ticketPrice`, `totalPrice`, `bookedAt` in UTC and `status`. The authenticated account and the event's current price determine the buyer and amount. A later price edit preserves the original total.
 
 The API requires a positive whole number of tickets. Invalid quantities return 400. A missing event returns 404. If the event has started or too few seats remain, the API returns 409. SQLite checks capacity and start time, deducts seats and records the purchase in one transaction. If recording the purchase fails, the transaction restores the original seat count.
 
@@ -208,6 +208,20 @@ Generate one key per checkout. If the response is lost, repeat only the `$purcha
 
 Keys are case-sensitive and scoped to the signed-in account. SQLite retains each key with its booking across server restarts. The server checks the key under the same write lock used to reserve seats, so simultaneous retries can return the original booking even when it took the last seat.
 
+## Find a booking by reference
+
+Each successful purchase receives one server-generated reference such as `BK-7K9M-P4RX-2W6H`, regardless of ticket quantity. An idempotent retry returns the same reference. It remains visible after cancellation. A new purchase gets a new reference. On startup, the version 7 database upgrade assigns references to existing bookings, including cancelled ones.
+
+Use the reference from the purchase above to find it in the signed-in buyer's history.
+
+```powershell
+$reference = $purchase.booking.bookingReference
+$match = Invoke-RestMethod -Uri "http://localhost:3000/api/bookings/me?bookingReference=$reference" -Headers $headers
+$match.bookings | Format-Table id, bookingReference, tickets, totalPrice, status
+```
+
+The filter accepts a complete reference in either case and trims surrounding whitespace. A valid reference with no match in your account returns HTTP 200 with an empty list, including when it belongs to another buyer. A malformed, blank or repeated reference returns HTTP 400. Pagination and sorting still apply. The cancellation route continues to use the numeric booking ID.
+
 ## View and cancel your bookings
 
 Use the same account and purchase from the example above. The cancellation URL takes the booking ID. Use the event ID only when booking tickets.
@@ -215,7 +229,7 @@ Use the same account and purchase from the example above. The cancellation URL t
 ```powershell
 $bookingsUrl = 'http://localhost:3000/api/bookings'
 $history = Invoke-RestMethod -Uri "$bookingsUrl/me" -Headers $headers
-$history.bookings | Format-Table id, eventId, tickets, totalPrice, status, canCancel
+$history.bookings | Format-Table id, bookingReference, eventId, tickets, totalPrice, status, canCancel
 $result = Invoke-RestMethod -Method Post -Uri "$bookingsUrl/$($purchase.booking.id)/cancel" -Headers $headers
 $result.booking
 $result.seatsAvailable
@@ -271,5 +285,7 @@ Codex wrote the rate limit tests and implemented the Express middleware and SQLi
 Codex wrote the OpenAPI definitions, integrated Swagger UI and added tests for document validity, access requirements and working request and response examples. It also exercised JWT authorization, event creation, checkout, history and cancellation in headless Chrome using an in-memory database.
 
 Codex added optional pagination and sorting to event listing, search and booking history. It wrote tests for stable ordering, filtered counts, buyer isolation and invalid options, updated Swagger UI and verified paginated requests in Chrome.
+
+Codex implemented booking references, buyer-specific lookup and a database upgrade for earlier purchases. It tested collisions, rollback, retries, cancellation and Swagger UI, and verified that 2,503 existing bookings retained their original data and received distinct references in a temporary database.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.

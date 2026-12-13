@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { allocateReference } from './booking-reference.js';
+import { backfillReferences } from './booking-reference.js';
 
 export function openDatabase(filename = process.env.DATABASE_PATH ?? 'data/events.sqlite'): DatabaseSync {
   mkdirSync(dirname(filename), { recursive: true });
@@ -97,10 +97,7 @@ export function openDatabase(filename = process.env.DATABASE_PATH ?? 'data/event
         ALTER TABLE bookings ADD COLUMN booking_reference TEXT;
         CREATE UNIQUE INDEX bookings_by_reference ON bookings(booking_reference);
       `);
-      const assign = db.prepare('UPDATE bookings SET booking_reference = ? WHERE id = ?');
-      for (const { id } of db.prepare('SELECT id FROM bookings').all()) {
-        assign.run(allocateReference(db), id);
-      }
+      backfillReferences(db);
       db.exec(`
         CREATE TRIGGER require_booking_reference BEFORE INSERT ON bookings
         WHEN NEW.booking_reference IS NULL OR NEW.booking_reference = ''

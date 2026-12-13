@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import crypto, { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -68,6 +68,40 @@ describe('Bookings', () => {
   }
 
   describe('booking references', () => {
+    it('retries a collision and rolls back seats and the checkout key if all attempts collide', async () => {
+      const id = await createEvent();
+      const buy = () => book(id, 1).set('Idempotency-Key', 'retry-after-collision');
+      const random = vi.spyOn(crypto, 'randomInt').mockImplementation(() => 0);
+      try {
+        const original = await book(id, 1).expect(201);
+        expect(original.body.booking.bookingReference).toBe('BK-2222-2222-2222');
+        await buy().expect(500);
+        expect(available(id)).toBe(2);
+        expect((await history()).body.bookings).toHaveLength(1);
+        // The first 12 characters repeat the existing reference, then a new candidate succeeds.
+        let digits = 0;
+        random.mockImplementation(() => digits++ < 12 ? 0 : 1);
+        const retried = await buy().expect(201);
+        expect(retried.body.booking.bookingReference).toBe('BK-3333-3333-3333');
+        await buy().expect(200, retried.body);
+        expect(available(id)).toBe(1);
+      } finally {
+        random.mockRestore();
+      }
+    });
+
+    it('enforces required, unique and immutable references in SQLite', async () => {
+      const id = await createEvent();
+      const { body: { booking } } = await book(id, 1).expect(201);
+      const duplicate = db.prepare(`
+        INSERT INTO bookings (user_id, event_id, tickets, ticket_price_paise, booked_at_ms, booking_reference)
+        VALUES (3, ?, 1, 100, 1, ?)
+      `);
+      expect(() => duplicate.run(id, booking.bookingReference)).toThrow(/unique/i);
+      expect(() => duplicate.run(id, null)).toThrow(/required/i);
+      expect(() => db.exec('UPDATE bookings SET booking_reference = NULL')).toThrow(/cannot change/i);
+    });
+
     it('assigns distinct references across buyers and purchases, including simultaneous requests', async () => {
       const id = await createEvent();
       const purchases = await Promise.all([book(id, 1), book(id, 1, otherMember), book(id, 1)]);
