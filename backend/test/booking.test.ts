@@ -10,6 +10,7 @@ import { issueToken } from '../src/tokens.js';
 
 describe('Bookings', () => {
   const now = '2030-05-20T12:00:00.000Z';
+  const referenceFormat = /^BK(?:-[A-HJ-NP-Z2-9]{4}){3}$/;
   let directory: string;
   let filename: string;
   let db: ReturnType<typeof openDatabase>;
@@ -65,6 +66,55 @@ describe('Bookings', () => {
   function history(bearer = member) {
     return request(app).get('/api/bookings/me').set('Authorization', bearer);
   }
+
+  describe('booking references', () => {
+    it('assigns distinct references across buyers and purchases, including simultaneous requests', async () => {
+      const id = await createEvent();
+      const purchases = await Promise.all([book(id, 1), book(id, 1, otherMember), book(id, 1)]);
+      const references = purchases.map(({ body }) => body.booking.bookingReference);
+      for (const reference of references) expect(reference).toMatch(referenceFormat);
+      expect(new Set(references).size).toBe(3);
+      expect(available(id)).toBe(0);
+    });
+
+    it('keeps one reference on retry, cancellation, restart and a later history lookup', async () => {
+      const id = await createEvent();
+      const buy = () => book(id, 2).set('Idempotency-Key', 'my-order');
+      const { body: { booking } } = await buy().expect(201);
+      expect(booking.bookingReference).toMatch(referenceFormat);
+      const cancelled = await request(app).post('/api/bookings/' + booking.id + '/cancel')
+        .set('Authorization', member).expect(200);
+      expect(cancelled.body.booking.bookingReference).toBe(booking.bookingReference);
+      db.close();
+      db = openDatabase(filename);
+      app = createApp(db);
+      await buy().expect(200, cancelled.body);
+      const replacement = await book(id, 1).expect(201);
+      expect(replacement.body.booking.bookingReference).not.toBe(booking.bookingReference);
+      const result = await history().query({ bookingReference: booking.bookingReference.toLowerCase(), limit: 1 }).expect(200);
+      expect(result.body.pagination.total).toBe(1);
+      expect(result.body.bookings).toMatchObject([{ ...cancelled.body.booking, canCancel: false }]);
+    });
+
+    it('only returns an exact match belonging to the signed-in buyer', async () => {
+      const id = await createEvent();
+      const { body: { booking } } = await book(id, 1).expect(201);
+      await book(id, 1, otherMember).expect(201);
+      const query = { bookingReference: booking.bookingReference };
+      await history(otherMember).query(query).expect(200, { bookings: [] });
+      await history(admin).query(query).expect(200, { bookings: [] });
+      const own = await history().query(query).expect(200);
+      expect(own.body.bookings).toMatchObject([booking]);
+    });
+
+    it.each(['', 'BK-ABCD', 'BK-0000-1111-OOOO', ['BK-ABCD-EFGH-JKLM', 'BK-WXYZ-2345-6789']]
+      .map(bookingReference => ({ bookingReference })))(
+      'rejects a malformed or repeated reference (case %#)', async query => {
+        const result = await history().query(query).expect(400);
+        expect(result.body.error).toContain('bookingReference');
+      },
+    );
+  });
 
   describe('Idempotency-Key on ticket purchases', () => {
     const key = 'checkout-28a6';
@@ -319,11 +369,11 @@ describe('Bookings', () => {
     const id = await createEvent();
     const response = await request(app).post('/api/events/' + id + '/book')
       .set('Authorization', member)
-      .send({ tickets: 2, userId: 3, totalPrice: 1, ticketPrice: 0, status: 'cancelled' })
+      .send({ tickets: 2, userId: 3, totalPrice: 1, ticketPrice: 0, status: 'cancelled', bookingReference: 'custom' })
       .expect(201);
     expect(response.body).toEqual({
       booking: {
-        id: expect.any(Number), userId: 2, eventId: id, tickets: 2,
+        id: expect.any(Number), bookingReference: expect.stringMatching(referenceFormat), userId: 2, eventId: id, tickets: 2,
         ticketPrice: 499.95, totalPrice: 999.9, bookedAt: now, status: 'confirmed',
       },
       seatsAvailable: 1,
@@ -336,7 +386,7 @@ describe('Bookings', () => {
     expect(db.prepare('SELECT * FROM bookings').all()).toEqual([{
       id: response.body.booking.id, user_id: 2, event_id: id, tickets: 2,
       ticket_price_paise: 49995, total_price_paise: 99990, booked_at_ms: Date.parse(now), status: 'confirmed',
-      idempotency_key: null,
+      idempotency_key: null, booking_reference: response.body.booking.bookingReference,
     }]);
   });
 

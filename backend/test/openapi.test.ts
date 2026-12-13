@@ -95,6 +95,19 @@ describe('API documentation', () => {
     }
   });
 
+  it('documents server-issued references on bookings, history and the buyer lookup', async () => {
+    const spec = await document();
+    const schemas = spec.components.schemas;
+    for (const schema of [schemas.Booking, schemas.HistoryEntry]) {
+      expect(schema.required).toContain('bookingReference');
+      expect(schema.properties.bookingReference.readOnly).toBe(true);
+    }
+    const history = spec.paths['/api/bookings/me'].get;
+    expect(history.parameters).toContainEqual(expect.objectContaining({ name: 'bookingReference', in: 'query' }));
+    const example = spec.paths['/api/events/{id}/book'].post.responses[201].content['application/json'].example;
+    expect(example.booking.bookingReference).toMatch(/^BK(?:-[A-HJ-NP-Z2-9]{4}){3}$/);
+  });
+
   it('shows the booking status and available seats before and after cancellation', async () => {
     const spec = await document();
     const purchase = spec.paths['/api/events/{id}/book'].post.responses[201].content['application/json'].example;

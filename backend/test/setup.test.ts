@@ -87,6 +87,41 @@ describe('backend setup', () => {
     }
   });
 
+  it('backfills distinct, persistent references on confirmed and cancelled version 6 bookings', () => {
+    const path = join(directory, 'bookings-v6.sqlite');
+    const legacy = new DatabaseSync(path);
+    try {
+      legacy.exec(`
+        CREATE TABLE bookings (
+          id INTEGER PRIMARY KEY, user_id INTEGER, event_id INTEGER, tickets INTEGER,
+          ticket_price_paise INTEGER, total_price_paise INTEGER GENERATED ALWAYS AS (tickets * ticket_price_paise) STORED,
+          booked_at_ms INTEGER, status TEXT, idempotency_key TEXT
+        ) STRICT;
+        INSERT INTO bookings VALUES (7, 1, 2, 2, 12550, 123, 'confirmed', 'checkout-1');
+        INSERT INTO bookings VALUES (31, 1, 2, 1, 12550, 456, 'cancelled', NULL);
+        PRAGMA user_version = 6;
+      `);
+    } finally {
+      legacy.close();
+    }
+    const read = () => {
+      const db = openDatabase(path);
+      try {
+        return db.prepare('SELECT * FROM bookings ORDER BY id').all();
+      } finally {
+        db.close();
+      }
+    };
+    const rows = read();
+    expect(rows).toMatchObject([
+      { id: 7, total_price_paise: 25100, status: 'confirmed', idempotency_key: 'checkout-1' },
+      { id: 31, total_price_paise: 12550, status: 'cancelled', idempotency_key: null },
+    ]);
+    for (const row of rows) expect(row.booking_reference).toMatch(/^BK(?:-[A-HJ-NP-Z2-9]{4}){3}$/);
+    expect(rows[0].booking_reference).not.toBe(rows[1].booking_reference);
+    expect(read()).toEqual(rows);
+  });
+
   it('retains committed data when the database file is reopened', () => {
     const writer = openDatabase(filename);
     try {
