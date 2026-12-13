@@ -68,6 +68,14 @@ it('handles invalid credentials and rate limits without showing diagnostics', as
   expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled()
 })
 
+it('distinguishes a rejected browser request from an offline API', async () => {
+  const { login } = setup('/login')
+  login.mockReturnValueOnce(new Response(null, { status: 403 }))
+  await signIn()
+  expect(await screen.findByRole('alert')).toHaveTextContent(/request was blocked/i)
+  expect(screen.getByLabelText('Email address')).toHaveValue(session.user.email)
+})
+
 it('allows a failed sign-out to be retried', async () => {
   const { logout } = setup('/', () => Response.json(session))
   logout.mockReturnValueOnce(new Response(null, { status: 503 }))
