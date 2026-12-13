@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { dirname } from 'node:path';
 import { Router } from 'express';
 import { openapi } from './openapi.js';
 
@@ -33,8 +34,9 @@ export function createDocsRouter() {
   router.get('/openapi.json', (_request, response) => response.json(openapi));
   router.get('/api-docs', (_request, response) => response.type('html').send(page));
   for (const filename of ['swagger-ui.css', 'swagger-ui-bundle.js']) {
-    const path = require.resolve('swagger-ui-dist/' + filename);
-    router.get('/api-docs/' + filename, (_request, response) => response.sendFile(path));
+    // Check dotfiles relative to the asset root, even in a checkout under a hidden directory.
+    const root = dirname(require.resolve('swagger-ui-dist/' + filename));
+    router.get('/api-docs/' + filename, (_request, response) => response.sendFile(filename, { root }));
   }
   return router;
 }
