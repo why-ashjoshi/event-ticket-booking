@@ -99,6 +99,32 @@ describe('Event waitlist', () => {
     await mine(first).expect(200, { entries: [] });
   });
 
+  it('upgrades a version 8 database while preserving purchases, retry keys and QR tickets', async () => {
+    const purchase = await book(buyer, 3).set('Idempotency-Key', 'upgrade').expect(201);
+    const path = '/api/bookings/' + purchase.body.booking.id + '/tickets/1/qr';
+    const qr = await request(app).get(path).set('Authorization', buyer).expect(200);
+    // Recreate the previous schema in this test's disposable file.
+    db.exec('DROP TABLE waitlist; PRAGMA user_version = 8');
+    db.close();
+    db = openDatabase(filename);
+    app = createApp(db);
+    await book(buyer, 3).set('Idempotency-Key', 'upgrade').expect(200, purchase.body);
+    const restored = await request(app).get(path).set('Authorization', buyer).expect(200);
+    expect(restored.body.equals(qr.body)).toBe(true);
+    await enroll(first).expect(201);
+    await cancel(purchase.body.booking.id).expect(200);
+    expect(await history(first)).toHaveLength(1);
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('removes pending requests when an event without booking history is deleted', async () => {
+    const queued = await enroll(first, 1, 2).expect(201);
+    await request(app).delete('/api/events/2').set('Authorization', admin).expect(204);
+    await mine(first).expect(200, { entries: [] });
+    await leave(first, queued.body.entry.id).expect(404);
+    expect(db.prepare('SELECT COUNT(*) AS total FROM waitlist').get()?.total).toBe(0);
+  });
+
   it('accepts only one simultaneous join and protects a new entry from stale deletion retries', async () => {
     await book(buyer, 3).expect(201);
     const results = await Promise.all([enroll(first), enroll(first)]);

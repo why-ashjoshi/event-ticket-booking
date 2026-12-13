@@ -17,7 +17,8 @@ export function openDatabase(filename = process.env.DATABASE_PATH ?? 'data/event
     db.exec('PRAGMA journal_mode = WAL');
     db.exec('BEGIN IMMEDIATE');
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (version === 0) {
+    // Early event-only databases also need the user table before waitlist foreign keys are used.
+    if (version < 3) {
       db.exec(`
         CREATE TABLE IF NOT EXISTS users (
           id INTEGER PRIMARY KEY,
@@ -126,10 +127,37 @@ export function openDatabase(filename = process.env.DATABASE_PATH ?? 'data/event
         PRAGMA user_version = 8;
       `);
     }
+    if (version < 9) {
+      db.exec(`
+        CREATE TABLE waitlist (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+          tickets INTEGER NOT NULL CHECK (tickets > 0),
+          price_paise INTEGER NOT NULL CHECK (price_paise >= 0),
+          joined_at_ms INTEGER NOT NULL,
+          UNIQUE (user_id, event_id)
+        ) STRICT;
+        CREATE INDEX waitlist_by_event ON waitlist(event_id, id);
+        PRAGMA user_version = 9;
+      `);
+    }
     db.exec('COMMIT');
     return db;
   } catch (error) {
     db.close();
     throw error;
+  }
+}
+
+// Keep synchronous read-modify-write operations under one SQLite writer lock.
+export function writeTransaction<T>(db: DatabaseSync, work: () => T): T {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = work();
+    db.exec('COMMIT');
+    return result;
+  } finally {
+    if (db.isTransaction) db.exec('ROLLBACK');
   }
 }

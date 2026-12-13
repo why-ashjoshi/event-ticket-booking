@@ -223,7 +223,7 @@ Invoke-RestMethod -Method Post -Uri "$eventUrl/add-seats" -Headers $headers -Con
 | Endpoint | Result |
 | --- | --- |
 | `PUT /api/events/:id` | Accepts a complete edit or just the changed details. Omitted fields retain their values. A duplicate event code or a seat count that differs from current availability returns 409. |
-| `POST /api/events/:id/add-seats` | Adds a positive whole number of seats in a single database operation. Both this endpoint and PUT return 200 with the updated `event`. |
+| `POST /api/events/:id/add-seats` | Adds seats and processes the waitlist in one transaction. The response shows availability after confirmed bookings. Both this endpoint and PUT return 200 with the updated `event`. |
 | `DELETE /api/events/:id` | Returns 204 on deletion. Events with booking history return 409. Deleted IDs are retired so a retried request cannot delete a replacement event. |
 
 All three operations require admin access. Invalid IDs and invalid input return 400, missing authentication returns 401, ordinary accounts receive 403, and missing events return 404.
@@ -258,6 +258,40 @@ Generate one key per checkout. If the response is lost, repeat only the `$purcha
 | 400 | The key is invalid. Use 1–128 ASCII letters, digits, dots, underscores, colons or hyphens. |
 
 Keys are case-sensitive and scoped to the signed-in account. SQLite retains each key with its booking across server restarts. The server checks the key under the same write lock used to reserve seats, so simultaneous retries can return the original booking even when it took the last seat.
+
+## Join an event waitlist
+
+**Joining authorizes an automatic booking** at the server's ticket price when you join. The API records the price in paise and keeps it even if the event price changes. A pending entry creates no booking or revenue. This application does not process payments.
+
+| Authenticated endpoint | Result |
+| --- | --- |
+| `POST /api/events/:id/waitlist` | Send `{"tickets":1}` using the event ID. Returns 201 with your `entry`, including its ID, quantity, price per ticket, join time and position. |
+| `GET /api/waitlist/me` | Returns 200 with your pending `entries` in join order. Position 1 is the first group for that event. |
+| `DELETE /api/waitlist/:id` | Use the **entry ID** to withdraw. Returns 204 and rechecks the queue. A missing, fulfilled, expired or other user's entry returns 404. |
+
+For a local demo, choose an upcoming sold-out event from the listing. Sign in with an account that has no booking for it. The following PowerShell commands join the queue and show your position.
+
+```powershell
+$api = 'http://localhost:3000/api'
+$shows = (Invoke-RestMethod -Uri "$api/events" -Headers $headers).events
+$show = $shows | Where-Object { $_.seatsAvailable -eq 0 -or $_.waitlistOnly } | Select-Object -First 1
+if (-not $show) { throw 'Choose or create a sold-out event first.' }
+$joined = Invoke-RestMethod -Method Post -Uri "$api/events/$($show.id)/waitlist" -Headers $headers -ContentType 'application/json' -Body '{"tickets":1}'
+$joined.entry
+(Invoke-RestMethod -Uri "$api/waitlist/me" -Headers $headers).entries
+```
+
+To leave before confirmation, run `Invoke-RestMethod -Method Delete -Uri "$api/waitlist/$($joined.entry.id)" -Headers $headers`. To test automatic booking, keep the entry and have an admin add enough seats or a buyer cancel a booking. Check `GET /api/bookings/me` for the confirmed booking and reference. Normal QR and cancellation rules apply.
+
+### Queue rules
+
+- Join only before the start, when the event is sold out or already has a queue. Each account may have one pending entry per event. An existing confirmed booking also prevents joining that event.
+- Request a positive whole number of tickets up to the event's total capacity. A zero-capacity event accepts single-ticket requests until an admin adds seats. Invalid quantities return 400. Ineligible or duplicate requests return 409.
+- Requests are processed in arrival order. If the first group needs two seats and one opens, it stays available for that group. Listings and search return `waitlistOnly: true` while the queue has priority. Direct purchases return 409 even when `seatsAvailable` is positive.
+- A cancellation, seat addition or withdrawal processes as many complete groups as possible before the database transaction commits. A failed booking rolls back the entire change. The response reports the remaining seats.
+- Entries expire at the event start. Editing an event after it starts cannot revive the old queue. Deleting an event with no booking history removes its pending requests.
+
+Run `npm.cmd test -- test/waitlist.test.ts` from `backend` to exercise these rules.
 
 ## Find a booking by reference
 
@@ -332,7 +366,7 @@ $result.seatsAvailable
 
 `GET /api/bookings/me` returns the signed-in user's bookings, newest first. Each entry includes the price paid, current event details in `event`, the ticket numbers already admitted in `redeemedTickets`, and a boolean `canCancel`. Past and cancelled bookings stay visible. An account with no purchases gets an empty `bookings` array.
 
-`POST /api/bookings/:id/cancel` marks the booking as `cancelled` and returns its tickets to the event in one transaction. In this example, availability rises from 58 to 60. The server checks the current start time on every cancellation. Only the original buyer can cancel, even if another account has admin access.
+`POST /api/bookings/:id/cancel` marks the booking as `cancelled` and returns its tickets to the event in one transaction. With no waitlist in this example, availability rises from 58 to 60. If a queue exists, the response reports the seats left after automatic bookings. The server checks the current start time on every cancellation. Only the original buyer can cancel, even if another account has admin access.
 
 | HTTP status | Cancellation result |
 | --- | --- |
@@ -421,5 +455,7 @@ Codex wrote the admin analytics tests and implemented the aggregate query, filte
 Codex wrote the centralized error handling tests, implemented the shared middleware and error codes, switched authentication tests to real routes and updated Swagger. It reproduced and fixed incorrect HTTP 500 responses for corrupt compressed requests, then checked errors in development and production modes and in Chrome.
 
 Codex wrote the structured logging tests and implemented request IDs, JSON logs, level filtering and OpenAPI response headers. It matched 44 responses to individual log records on a local production-mode server using an in-memory database, including concurrent requests and a rate-limited login.
+
+Codex wrote waitlist tests and implemented the database upgrade, private queue endpoints, automatic booking and Swagger documentation. It fixed a migration issue affecting early event-only databases, checked the workflow in Chrome and verified queue order and capacity across two local API servers sharing one temporary database.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.

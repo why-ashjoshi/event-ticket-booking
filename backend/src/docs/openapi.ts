@@ -80,6 +80,10 @@ const updated = { ...created, ...edit };
 const addition = { seats: 10 };
 const expanded = { ...updated, seatsAvailable: updated.seatsAvailable + addition.seats };
 const order = { tickets: 2 };
+const queueEntry = {
+  id: 4, eventId: created.id, eventCode: created.eventCode, name: created.name, startsAt: created.startsAt,
+  tickets: 1, ticketPrice: created.ticketPrice, joinedAt: '2035-05-16T09:00:00.000Z', position: 1,
+};
 const booking = {
   id: 12, bookingReference: referenceExample, userId: 1, eventId: created.id, ...order, ticketPrice: created.ticketPrice,
   totalPrice: created.ticketPrice * order.tickets, bookedAt: '2035-05-15T10:00:00.000Z', status: 'confirmed',
@@ -173,6 +177,7 @@ export const openapi: API.Document = {
   servers: [{ url: '/' }],
   tags: [
     { name: 'Authentication' }, { name: 'Events' }, { name: 'Bookings' },
+    { name: 'Waitlist', description: 'Automatic bookings for sold-out events. Groups are served in arrival order.' },
     { name: 'Tickets', description: 'Buyers download individual QR tickets. Admins verify and redeem them.' },
     { name: 'Administration', description: 'Requires an account promoted to admin.' }, { name: 'Health' },
   ],
@@ -281,7 +286,7 @@ export const openapi: API.Document = {
         tags: ['Administration'], operationId: 'addSeats', summary: 'Increase available seats',
         parameters: [eventId], requestBody: body('SeatAddition', addition),
         responses: {
-          ...eventAdmin, ...jsonErrors, 200: result('Event with updated capacity.', 'EventResult', { event: expanded }),
+          ...eventAdmin, ...jsonErrors, 200: result('Event with remaining seats after waitlist allocation.', 'EventResult', { event: expanded }),
           400: error('Invalid event ID, seat increment or capacity.', 'seats must be a positive whole number.'),
         },
       },
@@ -297,7 +302,45 @@ export const openapi: API.Document = {
           200: result('Retry. The original price and ID are preserved. Status and availability are current.', 'BookingResult', purchase),
           400: error('Invalid ID, quantity, key or total.', 'tickets must be a positive whole number.'),
           404: error('Event not found.'),
-          409: error('Event started, too few seats or a conflicting key.', 'Not enough seats are available.'),
+          409: error('Event started, too few seats, waitlist priority or a conflicting key.', 'Not enough seats are available.'),
+        },
+      },
+    },
+    '/api/events/{id}/waitlist': {
+      post: {
+        tags: ['Waitlist'], operationId: 'joinWaitlist', summary: 'Join an upcoming event waitlist',
+        description: [
+          'Joining authorizes a confirmed booking at the price recorded on entry when the full group fits.',
+          'The event must be sold out or have a waiting group. Only one entry per account per event.',
+          'Request at most the total capacity, or one ticket for an event starting with zero capacity.',
+          'Cancellations, extra seats and people leaving the queue can trigger fulfillment.',
+        ].join(' '),
+        parameters: [eventId], requestBody: body('TicketRequest', { tickets: 1 }),
+        responses: {
+          ...signedIn, ...jsonErrors,
+          201: result('Joined the waitlist. Check GET /api/bookings/me after fulfillment.', 'WaitlistResult', { entry: queueEntry }),
+          400: error('Invalid event ID, quantity or total.', 'tickets must be a positive whole number.'),
+          404: error('Event not found.'),
+          409: error('Event started, seats available, group too large, already queued or already booked.', 'You are already on this waitlist.'),
+        },
+      },
+    },
+    '/api/waitlist/me': {
+      get: {
+        tags: ['Waitlist'], operationId: 'listMyWaitlist', summary: 'Check my active waitlist positions',
+        responses: {
+          ...signedIn, 200: result('Pending entries in arrival order, excluding started events.', 'MyWaitlist', { entries: [queueEntry] }),
+        },
+      },
+    },
+    '/api/waitlist/{id}': {
+      delete: {
+        tags: ['Waitlist'], operationId: 'leaveWaitlist', summary: 'Withdraw my pending request',
+        parameters: [id('Waitlist entry ID from GET /api/waitlist/me.')],
+        responses: {
+          ...signedIn, 204: { description: 'Removed the request and rechecked the queue.', headers: rateHeaders },
+          400: error('Invalid waitlist entry ID.'),
+          404: error('Missing, expired, fulfilled or owned by another account.', 'Waitlist entry not found.'),
         },
       },
     },
@@ -343,7 +386,7 @@ export const openapi: API.Document = {
         tags: ['Bookings'], operationId: 'cancelBooking', summary: 'Cancel my booking before the event starts',
         parameters: [id('Booking ID from GET /api/bookings/me.')],
         responses: {
-          ...bookingWrite, 200: result('Booking cancelled and seats restored.', 'BookingResult', cancellation),
+          ...bookingWrite, 200: result('Booking cancelled. Availability reflects waitlist fulfillment.', 'BookingResult', cancellation),
           400: error('Invalid booking ID.'), 404: error('Booking missing or owned by another user.', 'Booking not found.'),
           409: error('Already cancelled, ticket redeemed, event started or seats cannot be restored.', 'Booking already cancelled.'),
         },

@@ -10,6 +10,7 @@ import { createEventsRouter } from './events.js';
 import { createLogger, requestLogging } from './logging.js';
 import { rateLimit } from './rate-limit.js';
 import { loadSigningKey } from './tokens.js';
+import { createWaitlistRouter } from './waitlist-routes.js';
 
 export function createApp(db: DatabaseSync, log = createLogger()) {
   const app = express();
@@ -32,7 +33,8 @@ export function createApp(db: DatabaseSync, log = createLogger()) {
   const signingKey = loadSigningKey();
   app.use('/api', rateLimit(db, 'api'), express.json(), jsonBodyError);
   mount('/api/auth', createAuthRouter(db, signingKey));
-  app.use(['/api/events', '/api/bookings', '/api/admin'], requireUser(db, signingKey));
+  app.use(['/api/events', '/api/bookings', '/api/admin', '/api/waitlist'], requireUser(db, signingKey));
+  mount('/api/waitlist', createWaitlistRouter(db));
   mount('/api/admin/analytics', createAnalyticsRouter(db));
   mount('/api/events', createEventsRouter(db));
   mount('/api/bookings', createBookingsRouter(db));

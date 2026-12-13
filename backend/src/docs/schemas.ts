@@ -103,7 +103,16 @@ export const schemas = {
     type: 'object', minProperties: 1, properties: eventInput,
     description: 'Include at least one event field. If supplied, seatsAvailable must equal current availability.',
   },
-  Event: object({ id: { ...positiveInteger, example: 7 }, ...eventInput, startsAt: utc }),
+  Event: {
+    type: 'object', required: ['id', ...Object.keys(eventInput)],
+    properties: {
+      id: { ...positiveInteger, example: 7 }, ...eventInput, startsAt: utc,
+      waitlistOnly: {
+        type: 'boolean', readOnly: true,
+        description: 'Present and true in listings while the queue has priority over direct purchases.',
+      },
+    },
+  },
   EventResult: object({ event: ref('Event') }),
   Pagination: {
     ...object({
@@ -117,6 +126,13 @@ export const schemas = {
   EventList: collection('events', 'Event'),
   SeatAddition: object({ seats: positiveInteger }),
   TicketRequest: object({ tickets: positiveInteger }),
+  WaitlistEntry: object({
+    id: positiveInteger, eventId: positiveInteger, eventCode: text, name: text, startsAt: utc,
+    tickets: positiveInteger, ticketPrice: price, joinedAt: utc,
+    position: { ...positiveInteger, description: 'Current position in this event queue, counting groups from one.' },
+  }),
+  WaitlistResult: object({ entry: ref('WaitlistEntry') }),
+  MyWaitlist: object({ entries: { type: 'array', items: ref('WaitlistEntry') } }),
   Booking: object(booking),
   BookingResult: object({ booking: ref('Booking'), seatsAvailable: { ...seats, example: 58 } }),
   HistoryEntry: object({

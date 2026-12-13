@@ -1,12 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { allocateReference } from './booking-reference.js';
+import { bookingFields, recordBooking } from './booking-store.js';
 import { readList, type ListOptions } from './pagination.js';
-
-const bookingFields = `
-  bookings.id AS id, booking_reference AS bookingReference, user_id AS userId, event_id AS eventId, tickets,
-  ticket_price_paise / 100.0 AS ticketPrice, total_price_paise / 100.0 AS totalPrice,
-  strftime('%Y-%m-%dT%H:%M:%fZ', booked_at_ms / 1000.0, 'unixepoch') AS bookedAt, status
-`;
+import { fulfillWaitlist } from './waitlist.js';
 
 export function listBookings(db: DatabaseSync, userId: number, options: ListOptions, reference?: string) {
   const now = Date.now();
@@ -32,6 +27,7 @@ export function listBookings(db: DatabaseSync, userId: number, options: ListOpti
 export function cancelBooking(db: DatabaseSync, userId: number, bookingId: number) {
   db.exec('BEGIN IMMEDIATE');
   try {
+    const now = Date.now();
     const booking = db.prepare(`
       UPDATE bookings SET status = 'cancelled'
       WHERE id = ? AND user_id = ? AND status = 'confirmed'
@@ -42,7 +38,7 @@ export function cancelBooking(db: DatabaseSync, userId: number, bookingId: numbe
           SELECT 1 FROM events WHERE events.id = bookings.event_id AND starts_at_ms > ?
         )
       RETURNING ${bookingFields}
-    `).get(bookingId, userId, Date.now());
+    `).get(bookingId, userId, now);
 
     if (!booking) {
       const owned = db.prepare('SELECT status FROM bookings WHERE id = ? AND user_id = ?')
@@ -61,8 +57,9 @@ export function cancelBooking(db: DatabaseSync, userId: number, bookingId: numbe
       RETURNING seats_available
     `).get(booking.tickets, booking.eventId, Number.MAX_SAFE_INTEGER - Number(booking.tickets));
     if (!event) return { status: 409, error: 'Could not restore the booking seats.' };
+    const seatsAvailable = fulfillWaitlist(db, Number(booking.eventId), now);
     db.exec('COMMIT');
-    return { status: 200, booking, seatsAvailable: event.seats_available };
+    return { status: 200, booking, seatsAvailable };
   } finally {
     if (db.isTransaction) db.exec('ROLLBACK');
   }
@@ -73,6 +70,9 @@ function allocationFailure(db: DatabaseSync, eventId: number, bookedAt: number) 
   if (!existing) return { status: 404, error: 'Event not found.' };
   if (Number(existing.starts_at_ms) <= bookedAt) {
     return { status: 409, error: 'This event has already started.' };
+  }
+  if (db.prepare('SELECT 1 FROM waitlist WHERE event_id = ?').get(eventId)) {
+    return { status: 409, error: 'Seats are reserved for the waitlist. Join the queue instead.' };
   }
   return { status: 409, error: 'Not enough seats are available.' };
 }
@@ -113,6 +113,7 @@ export function bookTickets(
     const event = db.prepare(`
       UPDATE events SET seats_available = seats_available - ?
       WHERE id = ? AND starts_at_ms > ? AND seats_available >= ?
+        AND NOT EXISTS (SELECT 1 FROM waitlist WHERE event_id = events.id)
       RETURNING seats_available, price_paise
     `).get(tickets, eventId, bookedAt, tickets);
 
@@ -122,13 +123,7 @@ export function bookTickets(
     if (!Number.isSafeInteger(price * tickets)) {
       return { status: 400, error: 'The booking total is too large.' };
     }
-    const reference = allocateReference(db);
-    const booking = db.prepare(`
-      INSERT INTO bookings (user_id, event_id, tickets, ticket_price_paise, booked_at_ms, idempotency_key, booking_reference)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-      RETURNING ${bookingFields}
-    `).get(userId, eventId, tickets, price, bookedAt, idempotencyKey ?? null, reference);
-    if (!booking) throw new Error('Booking insert did not return a record.');
+    const booking = recordBooking(db, { userId, eventId, tickets, pricePaise: price, bookedAt, idempotencyKey });
     db.exec('COMMIT');
     return { status: 201, booking, seatsAvailable: event.seats_available };
   } finally {
