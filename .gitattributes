@@ -1,0 +1,2 @@
+# Keep the pasted chat text byte-for-byte across Windows and Unix checkouts.
+prompts/*.txt -text
