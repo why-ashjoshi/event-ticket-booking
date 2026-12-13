@@ -16,6 +16,23 @@ The server opens the database at `backend/data/events.sqlite` when started from 
 
 Set `DATABASE_PATH` to choose a different database file and `PORT` to choose a different port. Data files are excluded from Git. Stop the server with Ctrl+C.
 
+## API rate limits
+
+Each counter starts a 60-second window on its first request. Login, registration and purchase requests count toward both the general limit and their own limit. `GET /api/health` is exempt.
+
+| Requests | Limit per window | Counted by |
+| --- | ---: | --- |
+| All requests under `/api` except the health check | 100 | IP address |
+| `POST /api/auth/register` | 5 | IP address |
+| `POST /api/auth/login` | 10 | IP address |
+| `POST /api/events/:id/book`, across all events | 10 | Signed-in account |
+
+The general check runs before JSON parsing. The route checks count attempts that reach the route, including invalid credentials and booking retries. The purchase limit applies after authentication. Hitting the purchase limit alone leaves booking history and cancellation available.
+
+Responses report the last limit checked in `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds). On HTTP 429, wait the number of seconds in `Retry-After`. A rejected request does not extend the window. Retry the same checkout with its original `Idempotency-Key` to avoid buying twice.
+
+Servers sharing the SQLite file share counters across restarts. Each limited request writes to SQLite, and the API periodically removes expired counters during traffic. If the database stays busy past the write timeout, the limiter returns HTTP 503 with a one-second retry delay. The API uses the direct connection address and ignores forwarded IP headers. Behind a reverse proxy, clients will share the proxy's quota unless Express is configured for the trusted proxy. Adjust the default limits in `backend/src/rate-limit.ts`.
+
 ## Register an account
 
 Send a JSON body with `email` and `password` to `POST /api/auth/register`. For example, with the API running, open a second PowerShell window and run:
@@ -204,5 +221,7 @@ Codex wrote the booking tests, added the bookings schema and implemented the tra
 Codex wrote the booking history and cancellation tests and implemented both endpoints. It tested buyer isolation, changes to event schedules, simultaneous cancellation attempts and rollback after a failed seat update. It also updated the capacity check to account for confirmed tickets that might later be returned.
 
 Codex wrote nine failing tests for booking retries and implemented the optional `Idempotency-Key` header and database migration. It verified that an existing booking survived the upgrade and that 20 pairs of simultaneous requests across two servers produced exactly 20 bookings.
+
+Codex wrote the rate limit tests and implemented the Express middleware and SQLite counters. It ran two compiled servers against one database to check simultaneous login requests, separate IP quotas, restart persistence and recovery from a database lock.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.

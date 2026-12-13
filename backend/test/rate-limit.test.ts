@@ -57,6 +57,30 @@ describe('API rate limits', () => {
     await login().expect(400).expect('RateLimit-Remaining', '9').expect('RateLimit-Reset', '60');
   });
 
+  it('expires independent windows even between cleanup runs and removes inactive clients', async () => {
+    await request(app).post('/api/auth/register').send({}).expect(400);
+    vi.setSystemTime(start + 30_000);
+    const login = () => request(app).post('/api/auth/login').send({});
+    await login().expect(400);
+    vi.setSystemTime(start + 60_000);
+    await login().expect(400).expect('RateLimit-Remaining', '8').expect('RateLimit-Reset', '30');
+    expect(db.prepare("SELECT 1 FROM rate_limits WHERE scope = 'register'").get()).toBeUndefined();
+    vi.setSystemTime(start + 90_000);
+    await login().expect(400).expect('RateLimit-Remaining', '9').expect('RateLimit-Reset', '60');
+  });
+
+  it('returns a temporary service error when the counter is locked and recovers after release', async () => {
+    db.exec('PRAGMA busy_timeout = 20');
+    const writer = openDatabase(filename);
+    try {
+      writer.exec('BEGIN IMMEDIATE');
+      await request(app).get('/api/events').expect(503).expect('Retry-After', '1');
+    } finally {
+      writer.close();
+    }
+    await request(app).get('/api/events').expect(401).expect('RateLimit-Remaining', '99');
+  });
+
   it('shares the final login slot between two API instances and across restarts', async () => {
     const second = openDatabase(filename);
     try {

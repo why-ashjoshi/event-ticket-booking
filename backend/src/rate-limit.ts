@@ -2,10 +2,12 @@ import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { RequestHandler } from 'express';
 
+const SQLITE_BUSY = 5;
 const windowMs = 60_000;
 const limits = { api: 100, login: 10, register: 5, booking: 10 };
+type Scope = keyof typeof limits;
 
-export function rateLimit(db: DatabaseSync, scope: keyof typeof limits): RequestHandler {
+function createCounter(db: DatabaseSync, scope: Scope) {
   const limit = limits[scope];
   // A single statement lets competing servers claim the last request slot atomically.
   const countRequest = db.prepare(`
@@ -16,31 +18,41 @@ export function rateLimit(db: DatabaseSync, scope: keyof typeof limits): Request
       resets_at_ms = CASE WHEN resets_at_ms <= :now THEN :reset ELSE resets_at_ms END
     RETURNING hits, resets_at_ms
   `);
-  const cleanUp = db.prepare('DELETE FROM rate_limits WHERE resets_at_ms <= ?');
+  const cleanUp = scope === 'api' && db.prepare('DELETE FROM rate_limits WHERE resets_at_ms <= ?');
   let nextCleanup = 0;
 
+  return (client: string, now: number) => {
+    if (cleanUp && now >= nextCleanup) {
+      cleanUp.run(now);
+      nextCleanup = now + windowMs;
+    }
+    const row = countRequest.get({ scope, client, limit, now, reset: now + windowMs });
+    if (!row) throw new Error('No request count returned.');
+    return {
+      hits: Number(row.hits),
+      reset: Math.ceil((Number(row.resets_at_ms) - now) / 1000),
+    };
+  };
+}
+
+export function rateLimit(db: DatabaseSync, scope: Scope): RequestHandler {
+  const count = createCounter(db, scope);
+  const limit = limits[scope];
   return (request, response, next) => {
     const client = scope === 'booking'
       ? String(response.locals.user.id)
       : createHash('sha256').update(request.ip ?? 'unknown').digest('hex');
-    const now = Date.now();
     let counter;
     try {
-      if (scope === 'api' && now >= nextCleanup) {
-        cleanUp.run(now);
-        nextCleanup = now + windowMs;
-      }
-      counter = countRequest.get({ scope, client, limit, now, reset: now + windowMs });
+      counter = count(client, Date.now());
     } catch (error) {
-      if (error instanceof Error && 'errcode' in error && error.errcode === 5) {
+      if (error instanceof Error && 'errcode' in error && error.errcode === SQLITE_BUSY) {
         return response.set('Retry-After', '1').status(503)
           .json({ error: 'The booking system is busy. Please try again.' });
       }
       throw error;
     }
-    if (!counter) throw new Error('No request count returned.');
-    const hits = Number(counter.hits);
-    const reset = Math.ceil((Number(counter.resets_at_ms) - now) / 1000);
+    const { hits, reset } = counter;
     response.set({
       'RateLimit-Limit': String(limit),
       'RateLimit-Remaining': String(Math.max(0, limit - hits)),
