@@ -1,6 +1,52 @@
 # eventmaxx — Event Ticket Booking System
 
-An Incubyte TDD assessment for a full-stack event booking application. The Express API supports registration, JWT login, admin event management, search, ticket purchases, waitlists, email notifications, booking history, cancellation, QR check-in and admin analytics using file-backed SQLite. Vitest and Supertest exercise the API and its access controls.
+Find upcoming events, book a group of tickets and manage the booking from a phone or desktop. Organizers can change capacity, admit individual ticket holders and track sales. This Incubyte TDD assessment uses a React and Tailwind frontend, an Express API in TypeScript and a file-backed SQLite database.
+
+[Quick start](#quick-start) · [Screenshots](#screenshots) · [Test report](TEST_REPORT.md) · [API documentation](#explore-the-api-with-swagger-ui) · [My AI Usage](#my-ai-usage)
+
+## Quick start
+
+Use Node.js 24 and npm. If you received the Git bundle, open PowerShell in its directory and run `git clone .\Yash-Joshi.bundle eventmaxx`, then `cd eventmaxx`. From the repository root, install both locked dependency sets, build and serve the whole app on one port.
+
+```powershell
+npm.cmd --prefix backend ci
+npm.cmd --prefix frontend ci
+npm.cmd --prefix backend run build
+npm.cmd --prefix frontend run build
+npm.cmd --prefix backend run start:full
+```
+
+Open [eventmaxx](http://localhost:3000) and keep the terminal running. If port 3000 is in use, set `$env:PORT = "3100"` before starting and use that port in the URL. The [health endpoint](http://localhost:3000/api/health) should return `{"status":"ok"}`. In macOS or Linux shells use `npm` in place of `npm.cmd`.
+
+### Try a booking on an empty database
+
+1. Register `organizer@example.com` with a password of your choice. All new accounts start as ordinary users.
+2. Open another PowerShell window in the repository root. Run `npm.cmd --prefix backend run admin:promote -- organizer@example.com`. Use the same `DATABASE_PATH` in both windows if you changed it. Sign in again as the organizer.
+3. Under **Admin → Create event**, set a unique code, a future date, two seats and a price of ₹450.25. Enter a name, venue and category, then save.
+4. In a private window, register a different buyer, sign in and book both tickets. The total should be ₹900.50. Refresh the organizer's list to see the sold-out event.
+5. In the buyer's **My bookings**, cancel the booking. With nobody on the waitlist, both seats become available again. The cancelled record stays in history.
+
+Stop with Ctrl+C. For subsequent runs use the last command alone unless code or dependencies changed. The separate development servers below support live editing.
+
+## Screenshots
+
+These captures use synthetic accounts and events in a disposable database. The mobile examples show independent interactions.
+
+![Explore with search, sorting, available tickets and sold-out events](docs/screenshots/explore.png)
+
+<p>
+  <img src="docs/screenshots/filters.png" width="31%" alt="Filter events by venue, category, dates and prices">
+  <img src="docs/screenshots/checkout.png" width="31%" alt="Review a two-ticket purchase and total">
+  <img src="docs/screenshots/bookings.png" width="31%" alt="Find a booking, show tickets or cancel">
+</p>
+
+![Organizer event list with edit, add seats and delete controls](docs/screenshots/admin.png)
+
+[Sign in](docs/screenshots/login.png) · [Create an event](docs/screenshots/new-event.png) · [Waitlist](docs/screenshots/waitlist.png) · [Check-in](docs/screenshots/check-in.png) · [Analytics](docs/screenshots/dashboard.png)
+
+## Hosting considerations
+
+The combined build needs a Node.js 24 process and a persistent, writable volume for `DATABASE_PATH` and SQLite journal files. Build both packages with development dependencies installed. Run `npm --prefix backend run start:full` on the host's `PORT`. Serve the app and API together over HTTPS, preserve the original request host and set `NODE_ENV=production` with a stable, randomly generated `JWT_SECRET` of at least 32 bytes in the host's secret settings. See [booking emails](#booking-emails) before enabling SMTP. The default writes private local previews. No hosted service is required for local review.
 
 ## Run the backend
 
@@ -570,6 +616,16 @@ The setup tests exercise HTTP requests against the Express app and verify persis
 
 ## My AI Usage
 
+### Reflection
+
+I chose the feature order, the eventmaxx name and visual direction, and worked through the project in small steps with OpenAI Codex. I ran the first registration test and shared its 404 response. Later I reported the signup failure I saw in the browser. Those failures looked similar from a user's perspective, but they needed different checks. The first request reached Express before the route existed. The second issue called for checking whether the frontend could reach the API at all.
+
+Codex helped design the business rules and wrote code and tests, including the seat allocation and cancellation logic. The small steps made it easier to see what each change fixed. The signup issue also showed me why a browser walkthrough belongs alongside the automated tests.
+
+The [OpenAI Codex conversation](prompts/OpenAI-Codex.txt) is a text copy of the single assessment thread through preparation of the bundle. This interface provided message text without a native conversation export. The copy preserves the messages with speaker labels and redacts personal contact details and local user paths. Uploaded files are referenced in the messages.
+
+### Work by milestone
+
 OpenAI Codex assisted with interpreting the brief, planning milestones, and setting up the backend, database connection, tooling, and infrastructure tests. Codex wrote the registration tests and implemented the users table, registration endpoint, input validation and salted scrypt password hashing. The first registration test failed with HTTP 404 before the route existed. Further tests covered persistent storage, duplicate emails and attempts to assign a role at registration.
 
 Codex wrote the login and permission tests, implemented password verification and JWT handling with `jose`, and added the access checks for event and booking requests. The initial tests used temporary handlers until the event and booking routes were available.
@@ -618,4 +674,4 @@ Codex wrote the admin interface tests, built the event list, shared editor, live
 
 Codex wrote tests and implemented the waitlist, ticket downloads, scanner, admission workflow and analytics. Chrome checks used a temporary database, local email previews, real generated ticket PNGs and a simulated camera stream. Physical camera hardware was not tested.
 
-For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.
+During final review, Codex fixed Swagger asset loading in a hidden directory, added tests and a combined startup option, reran both suites and checked the browser workflows. It also prepared screenshots, the [test report](TEST_REPORT.md), this documentation and the local Git bundle.
