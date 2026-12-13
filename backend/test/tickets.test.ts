@@ -166,7 +166,8 @@ describe('QR tickets', () => {
       CREATE TEMP TRIGGER fail_admission BEFORE UPDATE OF redeemed_at_ms ON tickets
       BEGIN SELECT RAISE(ABORT, 'simulated database error'); END;
     `);
-    await check('redeem', code).expect(500, { error: 'Could not process the ticket.' });
+    await check('redeem', code).expect(500, { error: 'Could not process the ticket.' })
+      .expect('X-Error-Code', 'TICKET_FAILED');
     db.exec('DROP TRIGGER fail_admission');
     const result = await check('verify', code).expect(200);
     expect(result.body.ticket.canRedeem).toBe(true);

@@ -508,7 +508,7 @@ describe('Bookings', () => {
       CREATE TEMP TRIGGER reject_insert BEFORE INSERT ON bookings
       BEGIN SELECT RAISE(ABORT, 'simulated failure'); END;
     `);
-    const failed = await book(id, 2).expect(500);
+    const failed = await book(id, 2).expect(500).expect('X-Error-Code', 'BOOKING_FAILED');
     expect(failed.body.error).toMatch(/booking/i);
     expect(available(id)).toBe(3);
     expect(db.prepare('SELECT id FROM bookings').all()).toEqual([]);

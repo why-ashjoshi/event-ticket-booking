@@ -48,6 +48,7 @@ describe('API rate limits', () => {
     for (let i = 0; i < 10; i++) await login().expect(400);
     vi.setSystemTime(start + 10_400);
     const blocked = await login().set('X-Forwarded-For', '192.0.2.17').expect(429)
+      .expect('X-Error-Code', 'RATE_LIMITED')
       .expect('RateLimit-Remaining', '0').expect('RateLimit-Reset', '50')
       .expect('Retry-After', '50').expect('Cache-Control', 'no-store');
     expect(blocked.body).toEqual({ error: expect.stringMatching(/too many requests/i) });
@@ -74,7 +75,8 @@ describe('API rate limits', () => {
     const writer = openDatabase(filename);
     try {
       writer.exec('BEGIN IMMEDIATE');
-      await request(app).get('/api/events').expect(503).expect('Retry-After', '1');
+      await request(app).get('/api/events').expect(503).expect('Retry-After', '1')
+        .expect('X-Error-Code', 'DATABASE_BUSY').expect('Cache-Control', 'no-store');
     } finally {
       writer.close();
     }

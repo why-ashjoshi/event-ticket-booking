@@ -48,10 +48,6 @@ describe('Bearer authentication', () => {
     directory = mkdtempSync(join(tmpdir(), 'ticket-auth-'));
     db = openDatabase(join(directory, 'test.sqlite'));
     app = createApp(db);
-    // Test-only handlers let us check the guards before implementing event and booking routes.
-    app.get(['/api/events/probe', '/api/bookings/probe'], (_request, response) => {
-      response.json({ user: response.locals.user });
-    });
   });
 
   afterEach(() => {
@@ -64,18 +60,21 @@ describe('Bearer authentication', () => {
     const registered = await request(app).post('/api/auth/register').send(credentials).expect(201);
     const login = await request(app).post('/api/auth/login').send(credentials).expect(200);
     const bearer = 'Bearer ' + login.body.token;
-    await request(app).get('/api/events/probe').set('Authorization', bearer)
-      .expect(200, registered.body);
+    await request(app).get('/api/bookings/me').set('Authorization', bearer).expect(200);
+    const createEvent = () => request(app).post('/api/events').set('Authorization', bearer).send({
+      eventCode: 'DEMO', name: 'Meetup', venue: 'Pune', category: 'talk',
+      startsAt: '2099-01-01T12:00:00Z', ticketPrice: 50, seatsAvailable: 10,
+    });
+    await createEvent().expect(403);
 
     db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(registered.body.user.id);
-    await request(app).get('/api/bookings/probe').set('Authorization', bearer)
-      .expect(200, { user: { ...registered.body.user, role: 'admin' } });
+    await createEvent().expect(201);
 
     db.prepare('DELETE FROM users WHERE id = ?').run(registered.body.user.id);
-    await request(app).get('/api/events/probe').set('Authorization', bearer).expect(401);
+    await request(app).get('/api/events').set('Authorization', bearer).expect(401);
   });
 
-  it.each(['/api/events/probe', '/api/bookings/probe'])('requires a token for %s', async path => {
+  it.each(['/api/events', '/api/bookings/me'])('requires a token for %s', async path => {
     const response = await request(app).get(path).expect(401);
     expect(response.headers['www-authenticate']).toBe('Bearer');
     expect(response.body).toEqual({ error: expect.any(String) });
@@ -94,7 +93,7 @@ describe('Bearer authentication', () => {
   it.each(invalidHeaders)('rejects requests with %s', async (_reason, makeHeader) => {
     db.prepare('INSERT INTO users (id, email, password_hash) VALUES (1, ?, ?)').run(credentials.email, 'unused');
     const authorization = await makeHeader();
-    await request(app).get('/api/events/probe').set('Authorization', authorization).expect(401);
+    await request(app).get('/api/events').set('Authorization', authorization).expect(401);
   });
 
   it('requires a strong configured key in production', () => {

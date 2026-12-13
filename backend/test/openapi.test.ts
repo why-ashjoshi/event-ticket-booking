@@ -51,6 +51,20 @@ describe('API documentation', () => {
       const [verb, path] = entry.split(' ');
       const operation = spec.paths[path][verb.toLowerCase()];
       expect(operation.operationId).toBeTruthy();
+      expect(operation.responses[500]).toBeDefined();
+      if (operation.requestBody) {
+        expect(operation.responses[413]).toBeDefined();
+        expect(operation.responses[415]).toBeDefined();
+      }
+      for (const status of Object.keys(operation.responses)) {
+        const headers = operation.responses[status].headers;
+        if (Number(status) >= 400) {
+          expect(headers['X-Error-Code'].schema.type).toBe('string');
+          expect(headers['Cache-Control'].schema.example).toBe('no-store');
+        } else {
+          expect(headers?.['X-Error-Code']).toBeUndefined();
+        }
+      }
       operationIds.add(operation.operationId);
       const isPublic = path === '/api/health' || path.startsWith('/api/auth/');
       expect(operation.security ?? spec.security).toEqual(isPublic ? [] : [{ bearerAuth: [] }]);
