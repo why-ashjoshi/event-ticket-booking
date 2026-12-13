@@ -142,6 +142,28 @@ export function openDatabase(filename = process.env.DATABASE_PATH ?? 'data/event
         PRAGMA user_version = 9;
       `);
     }
+    if (version < 10) {
+      db.exec(`
+        CREATE TABLE email_outbox (
+          id INTEGER PRIMARY KEY,
+          message_key TEXT NOT NULL UNIQUE,
+          booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE RESTRICT,
+          kind TEXT NOT NULL CHECK (kind IN ('confirmation', 'cancellation', 'promotion')),
+          mode TEXT NOT NULL CHECK (mode IN ('preview', 'smtp')),
+          payload TEXT,
+          status TEXT NOT NULL DEFAULT 'pending'
+            CHECK (status IN ('pending', 'sending', 'sent', 'previewed', 'failed')),
+          attempts INTEGER NOT NULL DEFAULT 0,
+          created_at_ms INTEGER NOT NULL,
+          available_at_ms INTEGER NOT NULL,
+          completed_at_ms INTEGER,
+          UNIQUE (booking_id, kind)
+        ) STRICT;
+        CREATE INDEX email_due ON email_outbox(mode, available_at_ms, id)
+          WHERE status IN ('pending', 'sending');
+        PRAGMA user_version = 10;
+      `);
+    }
     db.exec('COMMIT');
     return db;
   } catch (error) {

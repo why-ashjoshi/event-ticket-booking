@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { bookingFields, recordBooking } from './booking-store.js';
+import { queueEmail } from './email/outbox.js';
 import { readList, type ListOptions } from './pagination.js';
 import { fulfillWaitlist } from './waitlist.js';
 
@@ -57,6 +58,7 @@ export function cancelBooking(db: DatabaseSync, userId: number, bookingId: numbe
       RETURNING seats_available
     `).get(booking.tickets, booking.eventId, Number.MAX_SAFE_INTEGER - Number(booking.tickets));
     if (!event) return { status: 409, error: 'Could not restore the booking seats.' };
+    queueEmail(db, bookingId, 'cancellation', now);
     const seatsAvailable = fulfillWaitlist(db, Number(booking.eventId), now);
     db.exec('COMMIT');
     return { status: 200, booking, seatsAvailable };
@@ -123,7 +125,9 @@ export function bookTickets(
     if (!Number.isSafeInteger(price * tickets)) {
       return { status: 400, error: 'The booking total is too large.' };
     }
-    const booking = recordBooking(db, { userId, eventId, tickets, pricePaise: price, bookedAt, idempotencyKey });
+    const booking = recordBooking(db, {
+      userId, eventId, tickets, pricePaise: price, bookedAt, idempotencyKey, source: 'checkout',
+    });
     db.exec('COMMIT');
     return { status: 201, booking, seatsAvailable: event.seats_available };
   } finally {

@@ -104,11 +104,12 @@ describe('Event waitlist', () => {
     const path = '/api/bookings/' + purchase.body.booking.id + '/tickets/1/qr';
     const qr = await request(app).get(path).set('Authorization', buyer).expect(200);
     // Recreate the previous schema in this test's disposable file.
-    db.exec('DROP TABLE waitlist; PRAGMA user_version = 8');
+    db.exec('DROP TABLE email_outbox; DROP TABLE waitlist; PRAGMA user_version = 8');
     db.close();
     db = openDatabase(filename);
     app = createApp(db);
     await book(buyer, 3).set('Idempotency-Key', 'upgrade').expect(200, purchase.body);
+    expect(db.prepare('SELECT COUNT(*) AS count FROM email_outbox').get()?.count).toBe(0);
     const restored = await request(app).get(path).set('Authorization', buyer).expect(200);
     expect(restored.body.equals(qr.body)).toBe(true);
     await enroll(first).expect(201);

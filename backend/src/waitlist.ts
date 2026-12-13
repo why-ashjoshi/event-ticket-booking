@@ -84,7 +84,7 @@ export function fulfillWaitlist(db: DatabaseSync, eventId: number, now: number) 
     if (!entry || Number(entry.tickets) > remaining) break;
     const tickets = Number(entry.tickets);
     recordBooking(db, {
-      userId: Number(entry.user_id), eventId, tickets, pricePaise: Number(entry.price_paise), bookedAt: now,
+      userId: Number(entry.user_id), eventId, tickets, pricePaise: Number(entry.price_paise), bookedAt: now, source: 'waitlist',
     });
     if (remove.run(entry.id).changes !== 1) throw new Error('Could not remove fulfilled waitlist entry.');
     remaining -= tickets;
