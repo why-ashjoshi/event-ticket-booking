@@ -42,6 +42,8 @@ describe('API documentation', () => {
       'GET /api/events', 'GET /api/events/search', 'POST /api/events',
       'PUT /api/events/{id}', 'DELETE /api/events/{id}', 'POST /api/events/{id}/add-seats',
       'POST /api/events/{id}/book', 'GET /api/bookings/me', 'POST /api/bookings/{id}/cancel',
+      'GET /api/bookings/{id}/tickets/{ticketNumber}/qr',
+      'POST /api/events/{id}/tickets/verify', 'POST /api/events/{id}/tickets/redeem',
     ];
     const operationIds = new Set<string>();
     for (const entry of expected) {
@@ -92,6 +94,19 @@ describe('API documentation', () => {
       const schema = operation.responses[200].content['application/json'].schema;
       expect(schema.required).not.toContain('pagination');
       expect(schema.properties.pagination.required).toEqual(expect.arrayContaining(['page', 'limit', 'total', 'totalPages']));
+    }
+  });
+
+  it('describes PNG downloads, scanner requests and redeemed tickets in history', async () => {
+    const spec = await document();
+    await SwaggerParser.dereference(spec, { resolve: { external: false } });
+    const qr = spec.paths['/api/bookings/{id}/tickets/{ticketNumber}/qr'].get;
+    expect(qr.responses[200].content['image/png'].schema.format).toBe('binary');
+    expect(spec.components.schemas.HistoryEntry.required).toContain('redeemedTickets');
+    for (const action of ['verify', 'redeem']) {
+      const op = spec.paths['/api/events/{id}/tickets/' + action].post;
+      expect(op.requestBody.content['application/json'].schema.required).toContain('code');
+      expect(op.responses[409]).toBeDefined();
     }
   });
 

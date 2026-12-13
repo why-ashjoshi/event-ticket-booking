@@ -284,7 +284,7 @@ describe('Bookings', () => {
           eventCode: 'SHOW-1', name: 'Evening Show', venue: 'New Hall',
           category: 'theatre', startsAt: '2030-05-20T14:00:00.000Z',
         },
-        canCancel: true,
+        canCancel: true, redeemedTickets: [],
       }] });
     });
 
