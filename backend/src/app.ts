@@ -3,12 +3,14 @@ import express from 'express';
 import { createAuthRouter } from './auth.js';
 import { requireUser } from './authentication.js';
 import { createBookingsRouter } from './booking-routes.js';
+import { createDocsRouter } from './docs/router.js';
 import { createEventsRouter } from './events.js';
 import { rateLimit } from './rate-limit.js';
 import { loadSigningKey } from './tokens.js';
 
 export function createApp(db: DatabaseSync) {
   const app = express();
+  app.use(createDocsRouter());
 
   app.get('/api/health', (_request, response) => {
     db.prepare('SELECT 1').get();

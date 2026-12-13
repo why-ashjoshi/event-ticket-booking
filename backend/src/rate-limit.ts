@@ -4,7 +4,7 @@ import type { RequestHandler } from 'express';
 
 const SQLITE_BUSY = 5;
 const windowMs = 60_000;
-const limits = { api: 100, login: 10, register: 5, booking: 10 };
+export const limits = { api: 100, login: 10, register: 5, booking: 10 };
 type Scope = keyof typeof limits;
 
 function createCounter(db: DatabaseSync, scope: Scope) {

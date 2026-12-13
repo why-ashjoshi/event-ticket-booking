@@ -1,0 +1,215 @@
+import type { OpenAPIV3 as API } from 'openapi-types';
+import { limits } from '../rate-limit.js';
+import { credentials, eventExample, positiveInteger, price, ref, schemas, text } from './schemas.js';
+
+function body(name: keyof typeof schemas, example: object): API.RequestBodyObject {
+  return { required: true, content: { 'application/json': { schema: ref(name), example } } };
+}
+
+function header(description: string): API.HeaderObject {
+  return { description, schema: { type: 'integer', minimum: 0 } };
+}
+const rateHeaders = {
+  'RateLimit-Limit': header('Maximum requests for the last limit checked.'),
+  'RateLimit-Remaining': header('Requests left in that window.'),
+  'RateLimit-Reset': header('Seconds until that window resets.'),
+};
+
+function result(description: string, name: keyof typeof schemas, example?: object): API.ResponseObject {
+  return { description, headers: rateHeaders, content: { 'application/json': { schema: ref(name), example } } };
+}
+
+function error(description: string, message = description) {
+  return result(description, 'Error', { error: message });
+}
+
+const limited = {
+  429: {
+    ...error('Request limit reached. Wait before retrying.', 'Too many requests. Please try again later.'),
+    headers: { ...rateHeaders, 'Retry-After': header('Seconds to wait before retrying.') },
+  },
+  503: {
+    ...error('The booking system is busy. Please try again.'),
+    headers: { 'Retry-After': header('Seconds to wait when the rate counter is busy, if supplied.') },
+  },
+};
+const signedIn: API.ResponsesObject = {
+  ...limited,
+  401: {
+    ...error('A valid access token is required.'),
+    headers: { ...rateHeaders, 'WWW-Authenticate': { schema: { type: 'string', example: 'Bearer' } } },
+  },
+};
+const admin = { ...signedIn, 403: error('Administrator access is required.') };
+const eventAdmin = {
+  ...admin, 400: error('Invalid event ID or fields.', 'Invalid event ID.'), 404: error('Event not found.'),
+};
+const bookingWrite = { ...signedIn, 500: error('Could not save the booking.') };
+const invalidCredentials = error('Invalid email or blank password.', 'Enter a valid email address.');
+const upcoming = result('Upcoming events, ordered by start time and then ID. Includes sold-out events.', 'EventList');
+
+function id(description: string): API.ParameterObject {
+  return { name: 'id', in: 'path', required: true, description, schema: positiveInteger };
+}
+const eventId = id('Event ID from the event list.');
+function filter(name: string, description: string, schema = text): API.ParameterObject {
+  return { name, in: 'query', description, schema };
+}
+const searchFilters = [
+  filter('name', 'Case-insensitive substring of the event name.'),
+  filter('venue', 'Case-insensitive substring of the venue.'),
+  filter('category', 'Exact category, ignoring case.'),
+  filter('fromDate', 'Inclusive start. Use YYYY-MM-DD (midnight UTC) or an ISO timestamp with time zone.'),
+  filter('toDate', 'Inclusive end. Use YYYY-MM-DD (end of day UTC) or an ISO timestamp with time zone.'),
+  filter('minPrice', 'Minimum ticket price in rupees, inclusive.', price),
+  filter('maxPrice', 'Maximum ticket price in rupees, inclusive.', price),
+];
+const checkoutKey: API.ParameterObject = {
+  name: 'Idempotency-Key', in: 'header', required: false,
+  description: 'Choose a unique key per checkout. Reuse it only for the same buyer, event and quantity. Omitting it creates independent purchases.',
+  schema: { type: 'string', pattern: '^[A-Za-z0-9._:-]{1,128}$' },
+};
+
+export const openapi: API.Document = {
+  openapi: '3.0.3',
+  info: {
+    title: 'Event Ticket Booking API', version: '0.1.0',
+    description: [
+      'Register, then log in. Copy the token into **Authorize** without the Bearer prefix. Tokens last one hour.',
+      '**Try it out** sends live requests to this server. Use a test account and test events.',
+      'The API allows ' + limits.api + ' requests per IP per minute. Login, registration and checkout also have separate limits.',
+    ].join('\n\n'),
+  },
+  servers: [{ url: '/' }],
+  tags: [
+    { name: 'Authentication' }, { name: 'Events' }, { name: 'Bookings' },
+    { name: 'Administration', description: 'Requires an account promoted to admin.' }, { name: 'Health' },
+  ],
+  components: {
+    securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } },
+    schemas,
+  },
+  security: [{ bearerAuth: [] }],
+  paths: {
+    '/api/health': {
+      get: {
+        tags: ['Health'], operationId: 'health', summary: 'Check database connectivity', security: [],
+        responses: {
+          200: { description: 'Healthy. Exempt from rate limits.', content: { 'application/json': { schema: ref('Health') } } },
+        },
+      },
+    },
+    '/api/auth/register': {
+      post: {
+        tags: ['Authentication'], operationId: 'register', summary: 'Register a user', security: [],
+        description: 'The server assigns the user role. Omit role. Limit of ' + limits.register + ' attempts per IP per minute.',
+        requestBody: body('Credentials', credentials),
+        responses: {
+          ...limited, 201: result('Account created.', 'Registration'),
+          400: error('Invalid credentials or a supplied role.', 'Roles are assigned by the server.'),
+          409: error('This email is already registered.'),
+        },
+      },
+    },
+    '/api/auth/login': {
+      post: {
+        tags: ['Authentication'], operationId: 'login', summary: 'Get a bearer token', security: [],
+        description: 'Limit of ' + limits.login + ' attempts per IP per minute.',
+        requestBody: body('Credentials', credentials),
+        responses: {
+          ...limited, 200: result('Signed token and account details.', 'Session'),
+          400: invalidCredentials, 401: error('Invalid email or password.'),
+        },
+      },
+    },
+    '/api/events': {
+      get: {
+        tags: ['Events'], operationId: 'listEvents', summary: 'List upcoming events',
+        responses: { ...signedIn, 200: upcoming },
+      },
+      post: {
+        tags: ['Administration'], operationId: 'createEvent', summary: 'Create an event',
+        requestBody: body('NewEvent', eventExample),
+        responses: {
+          ...admin, 201: result('Created event with its generated ID.', 'EventResult'),
+          400: error('Invalid or missing event fields.', 'name must be a non-empty string.'),
+          409: error('This event code already exists.'),
+        },
+      },
+    },
+    '/api/events/search': {
+      get: {
+        tags: ['Events'], operationId: 'searchEvents', summary: 'Filter upcoming events',
+        description: 'All supplied filters must match. Provide each at most once. Omit filters to list all upcoming events.',
+        parameters: searchFilters,
+        responses: {
+          ...signedIn, 200: upcoming,
+          400: error('Blank, repeated or malformed filter, or reversed range.', 'minPrice must be less than or equal to maxPrice.'),
+        },
+      },
+    },
+    '/api/events/{id}': {
+      put: {
+        tags: ['Administration'], operationId: 'updateEvent', summary: 'Edit event details',
+        description: 'Omitted fields keep their values. Use add-seats to increase availability.',
+        parameters: [eventId], requestBody: body('EventChanges', { venue: 'Pune Concert Hall' }),
+        responses: {
+          ...eventAdmin, 200: result('Updated event.', 'EventResult'),
+          409: error('Duplicate event code or changed availability.', 'This event code already exists.'),
+        },
+      },
+      delete: {
+        tags: ['Administration'], operationId: 'deleteEvent', summary: 'Delete an event without booking history',
+        parameters: [eventId],
+        responses: {
+          ...eventAdmin, 204: { description: 'Event deleted.', headers: rateHeaders },
+          409: error('Events with booking history cannot be deleted.'),
+        },
+      },
+    },
+    '/api/events/{id}/add-seats': {
+      post: {
+        tags: ['Administration'], operationId: 'addSeats', summary: 'Increase available seats',
+        parameters: [eventId], requestBody: body('SeatAddition', { seats: 10 }),
+        responses: {
+          ...eventAdmin, 200: result('Event with updated capacity.', 'EventResult'),
+          400: error('Invalid event ID, seat increment or capacity.', 'seats must be a positive whole number.'),
+        },
+      },
+    },
+    '/api/events/{id}/book': {
+      post: {
+        tags: ['Bookings'], operationId: 'bookTickets', summary: 'Book tickets',
+        description: 'Limit of ' + limits.booking + ' attempts per buyer per minute across events, including retries. Only a successful booking saves the key.',
+        parameters: [eventId, checkoutKey], requestBody: body('TicketRequest', { tickets: 2 }),
+        responses: {
+          ...bookingWrite,
+          201: result('Confirmed booking and remaining availability.', 'BookingResult'),
+          200: result('Retry. The original price and ID are preserved. Status and availability are current.', 'BookingResult'),
+          400: error('Invalid ID, quantity, key or total.', 'tickets must be a positive whole number.'),
+          404: error('Event not found.'),
+          409: error('Event started, too few seats or a conflicting key.', 'Not enough seats are available.'),
+        },
+      },
+    },
+    '/api/bookings/me': {
+      get: {
+        tags: ['Bookings'], operationId: 'listMyBookings', summary: 'View my booking history',
+        responses: {
+          ...signedIn, 200: result('Newest first, including past and cancelled bookings. Prices reflect the purchase. Event details are current.', 'BookingHistory'),
+        },
+      },
+    },
+    '/api/bookings/{id}/cancel': {
+      post: {
+        tags: ['Bookings'], operationId: 'cancelBooking', summary: 'Cancel my booking before the event starts',
+        parameters: [id('Booking ID from GET /api/bookings/me.')],
+        responses: {
+          ...bookingWrite, 200: result('Booking cancelled and seats restored.', 'BookingResult'),
+          400: error('Invalid booking ID.'), 404: error('Booking missing or owned by another user.', 'Booking not found.'),
+          409: error('Already cancelled, event started or seats cannot be restored.', 'Booking already cancelled.'),
+        },
+      },
+    },
+  },
+};
