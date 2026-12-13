@@ -1,4 +1,5 @@
 import type { OpenAPIV3 as API } from 'openapi-types';
+import { defaultLimit, maxLimit, sortColumns } from '../pagination.js';
 import { limits } from '../rate-limit.js';
 import { credentials, eventExample, positiveInteger, price, ref, schemas, text } from './schemas.js';
 
@@ -46,7 +47,8 @@ const eventAdmin = {
 };
 const bookingWrite = { ...signedIn, 500: error('Could not save the booking.') };
 const invalidCredentials = error('Invalid email or blank password.', 'Enter a valid email address.');
-const upcoming = result('Upcoming events, ordered by start time and then ID. Includes sold-out events.', 'EventList');
+const upcoming = result('Upcoming events, including sold-out events. Earliest first by default.', 'EventList');
+const invalidList = error('Invalid or repeated page, limit, sortBy or order.', 'page must be a positive whole number.');
 
 // Follow one checkout through the same sequence as the README.
 const created = { ...eventExample, id: 7, startsAt: '2035-05-21T13:00:00.000Z' };
@@ -68,6 +70,17 @@ function id(description: string): API.ParameterObject {
 const eventId = id('Event ID from the event list.');
 function filter(name: string, description: string, schema = text): API.ParameterObject {
   return { name, in: 'query', description, schema };
+}
+function listParameters(list: keyof typeof sortColumns) {
+  return [
+    filter('page', 'Page number, starting at 1. Omit both page and limit to return all rows.', positiveInteger),
+    filter('limit', 'Items per page. Defaults to ' + defaultLimit + ' when only page is supplied.',
+      { ...positiveInteger, maximum: maxLimit }),
+    filter('sortBy', list === 'events' ? 'Defaults to startsAt.' : 'Defaults to bookedAt. Prices reflect the purchase.',
+      { type: 'string', enum: Object.keys(sortColumns[list]) }),
+    filter('order', 'Ties follow ID in the same direction. Defaults to ' + (list === 'events' ? 'asc.' : 'desc.'),
+      { type: 'string', enum: ['asc', 'desc'] }),
+  ];
 }
 const searchFilters = [
   filter('name', 'Case-insensitive substring of the event name.'),
@@ -139,7 +152,8 @@ export const openapi: API.Document = {
     '/api/events': {
       get: {
         tags: ['Events'], operationId: 'listEvents', summary: 'List upcoming events',
-        responses: { ...signedIn, 200: upcoming },
+        parameters: listParameters('events'),
+        responses: { ...signedIn, 200: upcoming, 400: invalidList },
       },
       post: {
         tags: ['Administration'], operationId: 'createEvent', summary: 'Create an event',
@@ -155,10 +169,10 @@ export const openapi: API.Document = {
       get: {
         tags: ['Events'], operationId: 'searchEvents', summary: 'Filter upcoming events',
         description: 'All supplied filters must match. Provide each at most once. Omit filters to list all upcoming events.',
-        parameters: searchFilters,
+        parameters: [...searchFilters, ...listParameters('events')],
         responses: {
           ...signedIn, 200: upcoming,
-          400: error('Blank, repeated or malformed filter, or reversed range.', 'minPrice must be less than or equal to maxPrice.'),
+          400: error('Invalid or repeated filter, pagination or sorting parameter, or reversed range.', 'minPrice must be less than or equal to maxPrice.'),
         },
       },
     },
@@ -209,8 +223,10 @@ export const openapi: API.Document = {
     '/api/bookings/me': {
       get: {
         tags: ['Bookings'], operationId: 'listMyBookings', summary: 'View my booking history',
+        parameters: listParameters('bookings'),
         responses: {
-          ...signedIn, 200: result('Newest first, including past and cancelled bookings. Prices reflect the purchase. Event details are current.', 'BookingHistory'),
+          ...signedIn, 400: invalidList,
+          200: result('Newest first by default, including past and cancelled bookings. Event details are current.', 'BookingHistory'),
         },
       },
     },

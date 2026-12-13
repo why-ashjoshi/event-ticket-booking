@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { readList, type ListOptions } from './pagination.js';
 
 const bookingFields = `
   bookings.id AS id, user_id AS userId, event_id AS eventId, tickets,
@@ -6,20 +7,19 @@ const bookingFields = `
   strftime('%Y-%m-%dT%H:%M:%fZ', booked_at_ms / 1000.0, 'unixepoch') AS bookedAt, status
 `;
 
-export function listBookings(db: DatabaseSync, userId: number) {
-  const rows = db.prepare(`
-    SELECT ${bookingFields}, event_code AS eventCode, name, venue, category,
-      strftime('%Y-%m-%dT%H:%M:%fZ', starts_at_ms / 1000.0, 'unixepoch') AS startsAt,
-      (status = 'confirmed' AND starts_at_ms > ?) AS canCancel
-    FROM bookings JOIN events ON events.id = bookings.event_id
-    WHERE user_id = ?
-    ORDER BY booked_at_ms DESC, bookings.id DESC
-  `).all(Date.now(), userId);
-  return rows.map(({ eventCode, name, venue, category, startsAt, canCancel, ...booking }) => ({
+export function listBookings(db: DatabaseSync, userId: number, options: ListOptions) {
+  const now = Date.now();
+  const { rows, pagination } = readList(db, options, {
+    fields: `${bookingFields}, event_code AS eventCode, name, venue, category, starts_at_ms AS start`,
+    source: 'FROM bookings JOIN events ON events.id = bookings.event_id WHERE user_id = :userId',
+    bindings: { userId },
+  });
+  const bookings = rows.map(({ eventCode, name, venue, category, start, ...booking }) => ({
     ...booking,
-    event: { eventCode, name, venue, category, startsAt },
-    canCancel: Boolean(canCancel),
+    event: { eventCode, name, venue, category, startsAt: new Date(Number(start)).toISOString() },
+    canCancel: booking.status === 'confirmed' && Number(start) > now,
   }));
+  return { bookings, pagination };
 }
 
 export function cancelBooking(db: DatabaseSync, userId: number, bookingId: number) {

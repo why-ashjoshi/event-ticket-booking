@@ -4,6 +4,7 @@ import { requireAdmin } from './authentication.js';
 import { bookingWriteError } from './booking-routes.js';
 import { bookTickets } from './bookings.js';
 import { noFilters, parseFilters, validateEvent } from './event-input.js';
+import { parseListOptions, readList } from './pagination.js';
 import { rateLimit } from './rate-limit.js';
 
 const eventFields = `
@@ -49,8 +50,8 @@ export function createEventsRouter(db: DatabaseSync) {
     ON CONFLICT(event_code) DO NOTHING
     RETURNING ${eventFields}
   `);
-  const upcoming = db.prepare(`
-    SELECT ${eventFields} FROM events
+  const upcoming = `
+    FROM events
     WHERE starts_at_ms > :now
       AND (:name IS NULL OR instr(lowercase(name), :name) > 0)
       AND (:venue IS NULL OR instr(lowercase(venue), :venue) > 0)
@@ -59,8 +60,7 @@ export function createEventsRouter(db: DatabaseSync) {
       AND (:toDate IS NULL OR starts_at_ms <= :toDate)
       AND (:minPrice IS NULL OR price_paise >= :minPrice)
       AND (:maxPrice IS NULL OR price_paise <= :maxPrice)
-    ORDER BY starts_at_ms, id
-  `);
+  `;
 
   router.post('/', requireAdmin, (request, response) => {
     const input = validateEvent(request.body ?? {});
@@ -140,15 +140,22 @@ export function createEventsRouter(db: DatabaseSync) {
     }
   });
 
-  router.get('/', (_request, response) => {
-    response.json({ events: upcoming.all({ now: Date.now(), ...noFilters }) });
-  });
+  function listEvents(search: boolean): RequestHandler {
+    return (request, response) => {
+      const query = request.query;
+      const parsed = parseListOptions(query, 'events');
+      if ('error' in parsed) return response.status(400).json(parsed);
+      const result = search ? parseFilters(query) : { filters: noFilters };
+      if (result.error !== undefined) return response.status(400).json(result);
+      const { rows, pagination } = readList(db, parsed.options, {
+        fields: eventFields, source: upcoming, bindings: { now: Date.now(), ...result.filters },
+      });
+      response.json({ events: rows, pagination });
+    };
+  }
 
-  router.get('/search', (request, response) => {
-    const result = parseFilters(request.query);
-    if (result.error !== undefined) return response.status(400).json(result);
-    response.json({ events: upcoming.all({ now: Date.now(), ...result.filters }) });
-  });
+  router.get('/', listEvents(false));
+  router.get('/search', listEvents(true));
 
   return router;
 }

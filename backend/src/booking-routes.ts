@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { Router, type ErrorRequestHandler, type Request, type Response } from 'express';
 import { cancelBooking, listBookings } from './bookings.js';
+import { parseListOptions } from './pagination.js';
 
 const SQLITE_BUSY = 5;
 
@@ -15,9 +16,10 @@ export const bookingWriteError: ErrorRequestHandler = (error, _request, response
 export function createBookingsRouter(db: DatabaseSync) {
   const router = Router();
 
-  router.get('/me', (_request, response) => {
-    const bookings = listBookings(db, response.locals.user.id);
-    response.set('Cache-Control', 'no-store').json({ bookings });
+  router.get('/me', (request, response) => {
+    const parsed = parseListOptions(request.query, 'bookings');
+    if ('error' in parsed) return response.status(400).json(parsed);
+    response.set('Cache-Control', 'no-store').json(listBookings(db, response.locals.user.id, parsed.options));
   });
 
   router.post('/:id/cancel', (request: Request, response: Response) => {

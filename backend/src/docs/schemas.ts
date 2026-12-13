@@ -1,4 +1,5 @@
 import type { OpenAPIV3 as API } from 'openapi-types';
+import { maxLimit } from '../pagination.js';
 
 export const ref = (name: string) => ({ $ref: '#/components/schemas/' + name });
 export const positiveInteger: API.SchemaObject = {
@@ -14,6 +15,13 @@ const email: API.SchemaObject = { type: 'string', format: 'email', example: 'dem
 
 function object(properties: NonNullable<API.SchemaObject['properties']>): API.SchemaObject {
   return { type: 'object', required: Object.keys(properties), properties };
+}
+
+function collection(key: string, item: string): API.SchemaObject {
+  return {
+    type: 'object', required: [key],
+    properties: { [key]: { type: 'array', items: ref(item) }, pagination: ref('Pagination') },
+  };
 }
 
 export const credentials = { email: email.example, password: 'ExamplePassword123!' };
@@ -60,11 +68,20 @@ export const schemas = {
   },
   Event: object({ id: { ...positiveInteger, example: 7 }, ...eventInput, startsAt: utc }),
   EventResult: object({ event: ref('Event') }),
-  EventList: object({ events: { type: 'array', items: ref('Event') } }),
+  Pagination: {
+    ...object({
+      page: positiveInteger, limit: { ...positiveInteger, maximum: maxLimit },
+      total: { type: 'integer', minimum: 0, description: 'Matching records across all pages.' },
+      totalPages: { type: 'integer', minimum: 0, description: 'Zero when there are no matches.' },
+    }),
+    description: 'Included when page or limit is supplied. An out-of-range page has an empty list.',
+    example: { page: 1, limit: 10, total: 1, totalPages: 1 },
+  },
+  EventList: collection('events', 'Event'),
   SeatAddition: object({ seats: positiveInteger }),
   TicketRequest: object({ tickets: positiveInteger }),
   Booking: object(booking),
   BookingResult: object({ booking: ref('Booking'), seatsAvailable: { ...seats, example: 58 } }),
   HistoryEntry: object({ ...booking, event: object(eventDetails), canCancel: { type: 'boolean' } }),
-  BookingHistory: object({ bookings: { type: 'array', items: ref('HistoryEntry') } }),
+  BookingHistory: collection('bookings', 'HistoryEntry'),
 } satisfies Record<string, API.SchemaObject>;
