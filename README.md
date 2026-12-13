@@ -22,7 +22,7 @@ With the backend running, open [Swagger UI](http://localhost:3000/api-docs) or d
 
 1. Under **Authentication**, expand `POST /api/auth/register`, choose **Try it out**, enter test credentials and select **Execute**. Skip this step if you already have an account.
 2. Execute `POST /api/auth/login` with the same credentials. Copy the `token` value without quotes.
-3. Select **Authorize**, paste just the token, then select **Authorize** and **Close**. Swagger UI adds the `Bearer` prefix. Refreshing the page clears the authorization.
+3. Select **Authorize**, paste just the token under **bearerAuth**, then select **Authorize** and **Close**. Leave **refreshCookie** empty. The browser sends that cookie automatically. Reloading Swagger clears its bearer token while the cookie remains available.
 4. Execute `GET /api/events`. For an empty database, follow the admin promotion instructions below, then create an event under **Administration**.
 5. Under **Bookings**, use the returned event ID to book two tickets. Enter a unique `Idempotency-Key` to try a safe retry.
 6. Under **Tickets**, enter the numeric booking ID and ticket number 1 or 2 to get a QR image. For a cancellation demo, use an upcoming booking with no redeemed tickets.
@@ -83,13 +83,14 @@ Only server-defined route templates such as `/api/events/:id/book` appear in log
 
 ## API rate limits
 
-Each counter starts a 60-second window on its first request. Login, registration and purchase requests count toward both the general limit and their own limit. `GET /api/health` is exempt.
+Each counter starts a 60-second window on its first request. Login, registration, token refresh and purchase requests count toward both the general limit and their own limit. `GET /api/health` is exempt.
 
 | Requests | Limit per window | Counted by |
 | --- | ---: | --- |
 | All requests under `/api` except the health check | 100 | IP address |
 | `POST /api/auth/register` | 5 | IP address |
 | `POST /api/auth/login` | 10 | IP address |
+| `POST /api/auth/refresh` | 30 | IP address |
 | `POST /api/events/:id/book`, across all events | 10 | Signed-in account |
 
 The general check runs before JSON parsing. The route checks count attempts that reach the route, including invalid credentials and booking retries. The purchase limit applies after authentication. Hitting the purchase limit alone leaves booking history and cancellation available.
@@ -110,21 +111,45 @@ The API returns HTTP 201 with the user's ID, normalized email and default role (
 
 ## Log in
 
-Use the registered credentials in the second PowerShell window. This prints the public user profile and keeps the token in the session variable.
+Use the registered credentials in the second PowerShell window. PowerShell stores the cookie in `$browserSession` and the access token in `$session.token`.
 
 ```powershell
-$session = Invoke-RestMethod -Method Post -Uri 'http://localhost:3000/api/auth/login' -ContentType 'application/json' -Body '{"email":"demo@example.com","password":"ExamplePassword123!"}'
+$authUrl = 'http://localhost:3000/api/auth'
+$session = Invoke-RestMethod -Method Post -Uri "$authUrl/login" -SessionVariable browserSession -ContentType 'application/json' -Body '{"email":"demo@example.com","password":"ExamplePassword123!"}'
 $session.user
 $headers = @{ Authorization = "Bearer $($session.token)" }
 ```
 
-Login returns HTTP 200 with `user` and a signed `token` valid for one hour. Invalid input returns 400. An unknown email and an incorrect password both return 401 with the same message.
+Login returns HTTP 200 with `user` and a signed `token` valid for up to 15 minutes. A separate `Set-Cookie` header starts a seven-day session. Signing in again with that cookie replaces the previous session. Invalid input returns 400. An unknown email and an incorrect password both return 401 with the same message.
 
-Requests under `/api/events` and `/api/bookings` require an `Authorization: Bearer <token>` header. Use `-Headers $headers` with PowerShell requests. The API checks the token and loads the account's current role from SQLite. Missing or invalid tokens return 401. Event creation requires an admin and returns 403 for ordinary users.
+Requests under `/api/events`, `/api/bookings`, `/api/waitlist` and `/api/admin` require an `Authorization: Bearer <token>` header. Use `-Headers $headers` with PowerShell requests. The API verifies the JWT, checks its session and reads the account's current role from SQLite. Missing or invalid tokens return 401. Event creation requires an admin and returns 403 for ordinary users.
+
+### Refresh and logout
+
+| Endpoint | Credentials and result |
+| --- | --- |
+| `POST /api/auth/refresh` | Send the current cookie. Returns 200 with a fresh `token`, current `user` and a replacement cookie. A missing, invalid, expired or reused cookie returns 401. |
+| `POST /api/auth/logout` | Revokes the session identified by the cookie. If no matching cookie exists, a valid bearer token can identify the session. Clears the cookie and returns 204, including on retries. |
+| `POST /api/auth/logout-all` | Requires a valid bearer token. Revokes every session for that account, clears the cookie and returns 204. |
+
+All three calls use an empty body. To renew access in the same PowerShell window, run both lines together. Update any copies of `$headers` used for purchases as well.
+
+```powershell
+$session = Invoke-RestMethod -Method Post -Uri "$authUrl/refresh" -WebSession $browserSession
+$headers = @{ Authorization = "Bearer $($session.token)" }
+```
+
+When finished, use `Invoke-RestMethod -Method Post -Uri "$authUrl/logout" -WebSession $browserSession` for this session or `Invoke-RestMethod -Method Post -Uri "$authUrl/logout-all" -WebSession $browserSession -Headers $headers` for all devices. Previously issued access tokens for revoked sessions stop working immediately. In Swagger UI, execute the API operation to revoke the session. Clearing **Authorize** alone only removes the local bearer token.
+
+**Run one refresh at a time across requests and browser tabs.** Every refresh consumes its cookie without extending the original seven-day deadline. The server remembers used token digests. Reusing one revokes the entire matching session, including the newest access and refresh tokens. Other logins stay active. If refresh returns 401, sign in again. This design follows the rotation and replay handling described in [RFC 9700 section 4.14.2](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2).
+
+The browser cookie is `HttpOnly`, `SameSite=Strict` and scoped to `/api/auth`. Production adds `Secure` and expects HTTPS. Serve the frontend and API from the same origin, or proxy `/api` through the frontend dev server. Preserve the public Host header at a reverse proxy. The API rejects cross-origin browser requests to login, refresh and logout. Keep the access token in memory and use the cookie to refresh after a page reload.
+
+SQLite schema version 11 adds sessions and SHA-256 digests of random refresh tokens. Upgrading requires a new login for users with older JWTs. Database cleanup removes expired sessions on login. Logout, replay and account deletion remove the affected sessions and their associated digests. Run `npm.cmd test -- test/sessions.test.ts` from `backend` to exercise the lifecycle.
 
 ### Signing key
 
-For local development, the API generates a random key on startup by default. Restarting the server then invalidates outstanding tokens. To keep tokens valid across restarts, set `JWT_SECRET` in the server's environment before starting it. To generate a key for the current PowerShell session, run this once in the server terminal:
+For local development, the API generates a random key on startup by default. Restarting then invalidates outstanding access JWTs. Unexpired refresh cookies still work with the same SQLite database. To keep access tokens valid across restarts and server instances, set `JWT_SECRET` in the server environment. To generate a key for the current PowerShell session, run this once in the server terminal.
 
 ```powershell
 $env:JWT_SECRET = node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
@@ -500,5 +525,7 @@ Codex wrote the structured logging tests and implemented request IDs, JSON logs,
 Codex wrote waitlist tests and implemented the database upgrade, private queue endpoints, automatic booking and Swagger documentation. It fixed a migration issue affecting early event-only databases, checked the workflow in Chrome and verified queue order and capacity across two local API servers sharing one temporary database.
 
 Codex wrote the email tests and implemented the SQLite outbox, HTML and plain-text templates, preview files, SMTP delivery and retry worker. It verified all three messages against a local STARTTLS inbox with synthetic accounts, checked the HTML at two screen widths and fixed attempt counting after an interrupted final send.
+
+Codex wrote the session tests and implemented short-lived access JWTs, rotating refresh cookies, reuse detection and logout for one or all sessions. It updated test fixtures, Swagger and the login guide, verified cookie behavior in Chrome, exercised simultaneous refresh requests across two API servers and corrected an expiry precision issue.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.

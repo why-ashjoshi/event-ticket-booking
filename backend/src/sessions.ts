@@ -27,7 +27,8 @@ export function startSession(db: DatabaseSync, userId: number, previous?: string
     db.prepare('DELETE FROM auth_sessions WHERE expires_at_ms <= ?').run(now);
     if (previous) revokeByCookie(db, previous);
     const id = randomUUID();
-    const expiresAt = now + sessionLifetime;
+    // The cookie, stored session and JWT must share the same whole-second deadline.
+    const expiresAt = Math.floor((now + sessionLifetime) / 1000) * 1000;
     db.prepare('INSERT INTO auth_sessions (id, user_id, expires_at_ms) VALUES (?, ?, ?)')
       .run(id, userId, expiresAt);
     return newCredential(db, id, expiresAt);
