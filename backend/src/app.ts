@@ -4,11 +4,11 @@ import { createAuthRouter } from './auth.js';
 import { requireUser } from './authentication.js';
 import { createBookingsRouter } from './booking-routes.js';
 import { createEventsRouter } from './events.js';
+import { rateLimit } from './rate-limit.js';
 import { loadSigningKey } from './tokens.js';
 
 export function createApp(db: DatabaseSync) {
   const app = express();
-  app.use(express.json());
 
   app.get('/api/health', (_request, response) => {
     db.prepare('SELECT 1').get();
@@ -16,6 +16,7 @@ export function createApp(db: DatabaseSync) {
   });
 
   const signingKey = loadSigningKey();
+  app.use('/api', rateLimit(db, 'api'), express.json());
   app.use('/api/auth', createAuthRouter(db, signingKey));
   app.use(['/api/events', '/api/bookings'], requireUser(db, signingKey));
   app.use('/api/events', createEventsRouter(db));

@@ -78,6 +78,19 @@ export function openDatabase(filename = process.env.DATABASE_PATH ?? 'data/event
         PRAGMA user_version = 5;
       `);
     }
+    if (version < 6) {
+      db.exec(`
+        CREATE TABLE rate_limits (
+          scope TEXT NOT NULL,
+          client TEXT NOT NULL,
+          hits INTEGER NOT NULL,
+          resets_at_ms INTEGER NOT NULL,
+          PRIMARY KEY (scope, client)
+        ) STRICT, WITHOUT ROWID;
+        CREATE INDEX rate_limits_by_reset ON rate_limits(resets_at_ms);
+        PRAGMA user_version = 6;
+      `);
+    }
     db.exec('COMMIT');
     return db;
   } catch (error) {

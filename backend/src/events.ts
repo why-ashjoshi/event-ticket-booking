@@ -4,6 +4,7 @@ import { requireAdmin } from './authentication.js';
 import { bookingWriteError } from './booking-routes.js';
 import { bookTickets } from './bookings.js';
 import { noFilters, parseFilters, validateEvent } from './event-input.js';
+import { rateLimit } from './rate-limit.js';
 
 const eventFields = `
   id, event_code AS eventCode, name, venue, category,
@@ -105,7 +106,7 @@ export function createEventsRouter(db: DatabaseSync) {
     }
   });
 
-  router.post('/:id/book', requireEventId, (request: Request, response: Response) => {
+  router.post('/:id/book', rateLimit(db, 'booking'), requireEventId, (request: Request, response: Response) => {
     const { status, ...body } = bookTickets(
       db, response.locals.user.id, response.locals.eventId, request.body?.tickets,
       request.get('Idempotency-Key'),

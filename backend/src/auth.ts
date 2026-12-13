@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { Router } from 'express';
 import { hashPassword, verifyPassword } from './password.js';
+import { rateLimit } from './rate-limit.js';
 import { issueToken } from './tokens.js';
 
 function parseCredentials(body: { email?: unknown; password?: unknown } = {}) {
@@ -17,7 +18,7 @@ function parseCredentials(body: { email?: unknown; password?: unknown } = {}) {
 export function createAuthRouter(db: DatabaseSync, signingKey: Buffer) {
   const router = Router();
 
-  router.post('/register', async (request, response) => {
+  router.post('/register', rateLimit(db, 'register'), async (request, response) => {
     if (request.body?.role !== undefined) {
       return response.status(400).json({ error: 'Roles are assigned by the server.' });
     }
@@ -38,7 +39,7 @@ export function createAuthRouter(db: DatabaseSync, signingKey: Buffer) {
     response.status(201).json({ user });
   });
 
-  router.post('/login', async (request, response) => {
+  router.post('/login', rateLimit(db, 'login'), async (request, response) => {
     const credentials = parseCredentials(request.body);
     if (credentials.error !== undefined) return response.status(400).json(credentials);
 
