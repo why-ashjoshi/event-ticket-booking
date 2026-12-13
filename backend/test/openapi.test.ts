@@ -1,0 +1,107 @@
+import SwaggerParser from '@apidevtools/swagger-parser';
+import request from 'supertest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
+import { openDatabase } from '../src/database.js';
+
+describe('API documentation', () => {
+  let db: ReturnType<typeof openDatabase>;
+  let app: ReturnType<typeof createApp>;
+
+  beforeEach(() => {
+    db = openDatabase(':memory:');
+    app = createApp(db);
+  });
+
+  afterEach(() => db.close());
+
+  async function document() {
+    const result = await request(app).get('/openapi.json').expect(200).expect('Content-Type', /json/);
+    return result.body;
+  }
+
+  it('serves Swagger UI and its assets locally without consuming the API quota', async () => {
+    const page = await request(app).get('/api-docs').expect(200).expect('Content-Type', /html/);
+    expect(page.text).toContain('SwaggerUIBundle');
+    expect(page.text).toContain('/openapi.json');
+    expect(page.text).not.toMatch(/(?:href|src)="https?:/);
+    await request(app).get('/api-docs/swagger-ui.css').expect(200).expect('Content-Type', /css/);
+    await request(app).get('/api-docs/swagger-ui-bundle.js').expect(200).expect('Content-Type', /javascript/);
+    await document();
+    await request(app).get('/api/events').expect(401).expect('RateLimit-Remaining', '99');
+  });
+
+  it('publishes a valid OpenAPI document for every operation with its access requirements', async () => {
+    const spec = await document();
+    expect(spec.openapi).toMatch(/^3\./);
+    expect(spec.components.securitySchemes.bearerAuth).toMatchObject({
+      type: 'http', scheme: 'bearer', bearerFormat: 'JWT',
+    });
+    const expected = [
+      'GET /api/health', 'POST /api/auth/register', 'POST /api/auth/login',
+      'GET /api/events', 'GET /api/events/search', 'POST /api/events',
+      'PUT /api/events/{id}', 'DELETE /api/events/{id}', 'POST /api/events/{id}/add-seats',
+      'POST /api/events/{id}/book', 'GET /api/bookings/me', 'POST /api/bookings/{id}/cancel',
+    ];
+    const operationIds = new Set<string>();
+    for (const entry of expected) {
+      const [verb, path] = entry.split(' ');
+      const operation = spec.paths[path][verb.toLowerCase()];
+      expect(operation.operationId).toBeTruthy();
+      operationIds.add(operation.operationId);
+      const isPublic = path === '/api/health' || path.startsWith('/api/auth/');
+      expect(operation.security ?? spec.security).toEqual(isPublic ? [] : [{ bearerAuth: [] }]);
+      if (!isPublic) expect(operation.responses[401]).toBeDefined();
+      if (path !== '/api/health') {
+        expect(operation.responses[429]).toBeDefined();
+        expect(operation.responses[503]).toBeDefined();
+      }
+      if (path.startsWith('/api/events') && verb !== 'GET' && !path.endsWith('/book')) {
+        expect(operation.responses[403]).toBeDefined();
+      }
+    }
+    expect(operationIds.size).toBe(expected.length);
+    await SwaggerParser.validate(spec, { resolve: { external: false } });
+  });
+
+  it('describes every search filter, retry headers and both successful checkout statuses', async () => {
+    const spec = await document();
+    await SwaggerParser.dereference(spec, { resolve: { external: false } });
+    const search = spec.paths['/api/events/search'].get;
+    expect(search.parameters.map((p: { name: string }) => p.name).sort()).toEqual([
+      'category', 'fromDate', 'maxPrice', 'minPrice', 'name', 'toDate', 'venue',
+    ]);
+    const book = spec.paths['/api/events/{id}/book'].post;
+    expect(book.parameters).toContainEqual(expect.objectContaining({ name: 'Idempotency-Key', in: 'header' }));
+    for (const status of [200, 201, 400, 401, 404, 409, 429, 500, 503]) {
+      expect(book.responses[status].content['application/json'].schema).toBeDefined();
+    }
+    expect(book.responses[429].headers['Retry-After']).toBeDefined();
+    expect(book.responses[201].headers['RateLimit-Remaining']).toBeDefined();
+    expect(spec.paths['/api/events/{id}'].delete.responses[204].content).toBeUndefined();
+  });
+
+  it('runs the published request examples through checkout, retry, history and cancellation', async () => {
+    const spec = await document();
+    await SwaggerParser.dereference(spec, { resolve: { external: false } });
+    const example = (path: string, method = 'post') =>
+      spec.paths[path][method].requestBody.content['application/json'].example;
+    await request(app).post('/api/auth/register').send(example('/api/auth/register')).expect(201);
+    const login = await request(app).post('/api/auth/login').send(example('/api/auth/login')).expect(200);
+    const auth = { Authorization: 'Bearer ' + login.body.token };
+    const create = () => request(app).post('/api/events').set(auth).send(example('/api/events'));
+    await create().expect(403);
+    db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(login.body.user.id);
+    const event = (await create().expect(201)).body.event;
+    const url = '/api/events/' + event.id;
+    await request(app).put(url).set(auth).send(example('/api/events/{id}', 'put')).expect(200);
+    await request(app).post(url + '/add-seats').set(auth).send(example('/api/events/{id}/add-seats')).expect(200);
+    const buy = () => request(app).post(url + '/book').set(auth).set('Idempotency-Key', 'demo-1')
+      .send(example('/api/events/{id}/book'));
+    const purchase = await buy().expect(201);
+    await buy().expect(200, purchase.body);
+    const history = await request(app).get('/api/bookings/me').set(auth).expect(200);
+    expect(history.body.bookings[0]).toMatchObject({ ...purchase.body.booking, canCancel: true });
+    await request(app).post('/api/bookings/' + purchase.body.booking.id + '/cancel').set(auth).expect(200);
+  });
+});
