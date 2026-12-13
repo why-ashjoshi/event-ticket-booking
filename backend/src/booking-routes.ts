@@ -1,8 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { Router, type ErrorRequestHandler, type Request, type Response } from 'express';
+import QRCode from 'qrcode';
 import { referenceFormat } from './booking-reference.js';
 import { cancelBooking, listBookings } from './bookings.js';
 import { parseListOptions } from './pagination.js';
+import { ticketCode } from './tickets.js';
 
 const SQLITE_BUSY = 5;
 
@@ -29,12 +31,29 @@ export function createBookingsRouter(db: DatabaseSync) {
     response.set('Cache-Control', 'no-store').json(listBookings(db, response.locals.user.id, parsed.options, reference));
   });
 
-  router.post('/:id/cancel', (request: Request, response: Response) => {
+  router.param('id', (request, response, next) => {
     const id = Number(request.params.id);
     if (!Number.isSafeInteger(id) || id <= 0 || String(id) !== request.params.id) {
       return response.status(400).json({ error: 'Invalid booking ID.' });
     }
-    const { status, ...body } = cancelBooking(db, response.locals.user.id, id);
+    response.locals.bookingId = id;
+    next();
+  });
+
+  router.get('/:id/tickets/:ticketNumber/qr', async (request: Request, response: Response) => {
+    response.set('Cache-Control', 'private, no-store');
+    const number = Number(request.params.ticketNumber);
+    if (!Number.isSafeInteger(number) || number <= 0 || String(number) !== request.params.ticketNumber) {
+      return response.status(400).json({ error: 'Invalid ticket number.' });
+    }
+    const result = ticketCode(db, response.locals.user.id, response.locals.bookingId, number);
+    if (result.error !== undefined) return response.status(result.status).json({ error: result.error });
+    const png = await QRCode.toBuffer(result.code, { type: 'png', errorCorrectionLevel: 'M', scale: 8, margin: 4 });
+    response.set('Content-Disposition', 'inline; filename="' + result.label + '.png"').type('png').send(png);
+  }, bookingWriteError);
+
+  router.post('/:id/cancel', (request: Request, response: Response) => {
+    const { status, ...body } = cancelBooking(db, response.locals.user.id, response.locals.bookingId);
     response.status(status).json(body);
   }, bookingWriteError);
 

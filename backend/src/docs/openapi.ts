@@ -1,6 +1,7 @@
 import type { OpenAPIV3 as API } from 'openapi-types';
 import { defaultLimit, listSettings, maxLimit } from '../pagination.js';
 import { limits } from '../rate-limit.js';
+import { hoursAfterStart, hoursBeforeStart } from '../tickets.js';
 import { credentials, eventExample, positiveInteger, price, ref, referenceExample, schemas, text } from './schemas.js';
 
 function body(name: keyof typeof schemas, example: object): API.RequestBodyObject {
@@ -68,6 +69,31 @@ function id(description: string): API.ParameterObject {
   return { name: 'id', in: 'path', required: true, description, schema: positiveInteger };
 }
 const eventId = id('Event ID from the event list.');
+function checkIn(action: 'verify' | 'redeem'): API.OperationObject {
+  const redeem = action === 'redeem';
+  const example = {
+    bookingReference: referenceExample, eventId: created.id, tickets: 2, ticketNumber: 1,
+    canRedeem: !redeem, redeemedAt: redeem ? '2035-05-21T12:30:00.000Z' : null,
+  };
+  return {
+    tags: ['Tickets'], operationId: action + 'Ticket', parameters: [eventId],
+    summary: redeem ? 'Admit one attendee (admin)' : 'Check a ticket without admitting the attendee (admin)',
+    description: [
+      'Use the selected event ID and replace the example with the full scanned code.',
+      `Check-in opens ${hoursBeforeStart} hours before the scheduled start and closes ${hoursAfterStart} hours after it.`,
+      redeem ? 'Only a successful redemption admits the attendee.' : 'Early verification returns canRedeem=false.',
+    ].join(' '),
+    requestBody: body('TicketScan', { code: 'ET1:' + referenceExample + ':1:replace-this-with-the-scanned-code' }),
+    responses: {
+      ...admin,
+      200: result(redeem ? 'Ticket redeemed.' : 'Ticket checked. No entry recorded.', 'TicketCheck', { ticket: example }),
+      400: error('Invalid event ID or scanned code.', 'Provide the full scanned ticket code.'),
+      404: error('Ticket not found for this event.'),
+      409: error('Cancelled, already used, closed or too early to redeem.', 'Ticket already redeemed.'),
+      500: bookingWrite[500],
+    },
+  };
+}
 function filter(name: string, description: string, schema = text): API.ParameterObject {
   return { name, in: 'query', description, schema };
 }
@@ -111,6 +137,7 @@ export const openapi: API.Document = {
   servers: [{ url: '/' }],
   tags: [
     { name: 'Authentication' }, { name: 'Events' }, { name: 'Bookings' },
+    { name: 'Tickets', description: 'Buyers download individual QR tickets. Admins verify and redeem them.' },
     { name: 'Administration', description: 'Requires an account promoted to admin.' }, { name: 'Health' },
   ],
   components: {
@@ -235,6 +262,29 @@ export const openapi: API.Document = {
         },
       },
     },
+    '/api/bookings/{id}/tickets/{ticketNumber}/qr': {
+      get: {
+        tags: ['Tickets'], operationId: 'downloadTicket', summary: 'Download one of my QR tickets',
+        description: 'Use the numeric booking ID and a ticket number from 1 through the quantity purchased. Keep the image private.',
+        parameters: [
+          id('Booking ID from GET /api/bookings/me.'),
+          { name: 'ticketNumber', in: 'path', required: true, schema: positiveInteger },
+        ],
+        responses: {
+          ...signedIn,
+          200: {
+            description: 'Scannable PNG for one attendee.', headers: rateHeaders,
+            content: { 'image/png': { schema: { type: 'string', format: 'binary' } } },
+          },
+          400: error('Invalid booking ID or ticket number.', 'Invalid ticket number.'),
+          404: error('Ticket not found.'),
+          409: error('Booking cancelled, ticket already used or check-in closed.', 'Booking cancelled.'),
+          500: bookingWrite[500],
+        },
+      },
+    },
+    '/api/events/{id}/tickets/verify': { post: checkIn('verify') },
+    '/api/events/{id}/tickets/redeem': { post: checkIn('redeem') },
     '/api/bookings/{id}/cancel': {
       post: {
         tags: ['Bookings'], operationId: 'cancelBooking', summary: 'Cancel my booking before the event starts',
@@ -242,7 +292,7 @@ export const openapi: API.Document = {
         responses: {
           ...bookingWrite, 200: result('Booking cancelled and seats restored.', 'BookingResult', cancellation),
           400: error('Invalid booking ID.'), 404: error('Booking missing or owned by another user.', 'Booking not found.'),
-          409: error('Already cancelled, event started or seats cannot be restored.', 'Booking already cancelled.'),
+          409: error('Already cancelled, ticket redeemed, event started or seats cannot be restored.', 'Booking already cancelled.'),
         },
       },
     },

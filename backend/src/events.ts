@@ -6,6 +6,7 @@ import { bookTickets } from './bookings.js';
 import { noFilters, parseFilters, validateEvent } from './event-input.js';
 import { parseListOptions, readList } from './pagination.js';
 import { rateLimit } from './rate-limit.js';
+import { scanTicket } from './tickets.js';
 
 const eventFields = `
   id, event_code AS eventCode, name, venue, category,
@@ -113,6 +114,15 @@ export function createEventsRouter(db: DatabaseSync) {
     );
     response.status(status).json(body);
   }, bookingWriteError);
+
+  for (const action of ['verify', 'redeem']) {
+    router.post('/:id/tickets/' + action, requireAdmin, requireEventId, (request: Request, response: Response) => {
+      const { status, ...body } = scanTicket(
+        db, response.locals.eventId, request.body?.code, action === 'redeem' ? response.locals.user.id : undefined,
+      );
+      response.set('Cache-Control', 'no-store').status(status).json(body);
+    }, bookingWriteError);
+  }
 
   router.post('/:id/add-seats', requireAdmin, requireEventId, (request, response) => {
     const id = response.locals.eventId;

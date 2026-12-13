@@ -11,16 +11,21 @@ const bookingFields = `
 export function listBookings(db: DatabaseSync, userId: number, options: ListOptions, reference?: string) {
   const now = Date.now();
   const { rows, pagination } = readList(db, options, {
-    fields: `${bookingFields}, event_code AS eventCode, name, venue, category, starts_at_ms AS start`,
+    fields: `${bookingFields}, event_code AS eventCode, name, venue, category, starts_at_ms AS start,
+      (SELECT json_group_array(ticket_number ORDER BY ticket_number)
+       FROM tickets WHERE booking_id = bookings.id AND redeemed_at_ms IS NOT NULL) AS redeemed`,
     source: 'FROM bookings JOIN events ON events.id = bookings.event_id WHERE user_id = :userId'
       + (reference ? ' AND booking_reference = :reference' : ''),
     bindings: reference ? { userId, reference } : { userId },
   });
-  const bookings = rows.map(({ eventCode, name, venue, category, start, ...booking }) => ({
-    ...booking,
-    event: { eventCode, name, venue, category, startsAt: new Date(Number(start)).toISOString() },
-    canCancel: booking.status === 'confirmed' && Number(start) > now,
-  }));
+  const bookings = rows.map(({ eventCode, name, venue, category, start, redeemed, ...booking }) => {
+    const redeemedTickets: number[] = JSON.parse(String(redeemed));
+    return {
+      ...booking, redeemedTickets,
+      event: { eventCode, name, venue, category, startsAt: new Date(Number(start)).toISOString() },
+      canCancel: booking.status === 'confirmed' && Number(start) > now && redeemedTickets.length === 0,
+    };
+  });
   return { bookings, pagination };
 }
 
@@ -30,6 +35,9 @@ export function cancelBooking(db: DatabaseSync, userId: number, bookingId: numbe
     const booking = db.prepare(`
       UPDATE bookings SET status = 'cancelled'
       WHERE id = ? AND user_id = ? AND status = 'confirmed'
+        AND NOT EXISTS (
+          SELECT 1 FROM tickets WHERE booking_id = bookings.id AND redeemed_at_ms IS NOT NULL
+        )
         AND EXISTS (
           SELECT 1 FROM events WHERE events.id = bookings.event_id AND starts_at_ms > ?
         )
@@ -41,6 +49,9 @@ export function cancelBooking(db: DatabaseSync, userId: number, bookingId: numbe
         .get(bookingId, userId);
       if (!owned) return { status: 404, error: 'Booking not found.' };
       if (owned.status === 'cancelled') return { status: 409, error: 'Booking already cancelled.' };
+      if (db.prepare('SELECT 1 FROM tickets WHERE booking_id = ? AND redeemed_at_ms IS NOT NULL').get(bookingId)) {
+        return { status: 409, error: 'A ticket in this booking has already been redeemed.' };
+      }
       return { status: 409, error: 'This event has already started.' };
     }
 

@@ -110,6 +110,22 @@ export function openDatabase(filename = process.env.DATABASE_PATH ?? 'data/event
         PRAGMA user_version = 7;
       `);
     }
+    if (version < 8) {
+      db.exec(`
+        CREATE TABLE tickets (
+          booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE RESTRICT,
+          ticket_number INTEGER NOT NULL CHECK (ticket_number > 0),
+          code TEXT NOT NULL UNIQUE,
+          redeemed_at_ms INTEGER,
+          redeemed_by INTEGER REFERENCES users(id) ON DELETE RESTRICT,
+          PRIMARY KEY (booking_id, ticket_number),
+          CHECK ((redeemed_at_ms IS NULL) = (redeemed_by IS NULL))
+        ) STRICT;
+        CREATE INDEX redeemed_by_booking ON tickets(booking_id, ticket_number)
+          WHERE redeemed_at_ms IS NOT NULL;
+        PRAGMA user_version = 8;
+      `);
+    }
     db.exec('COMMIT');
     return db;
   } catch (error) {

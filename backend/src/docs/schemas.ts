@@ -88,6 +88,20 @@ export const schemas = {
   TicketRequest: object({ tickets: positiveInteger }),
   Booking: object(booking),
   BookingResult: object({ booking: ref('Booking'), seatsAvailable: { ...seats, example: 58 } }),
-  HistoryEntry: object({ ...booking, event: object(eventDetails), canCancel: { type: 'boolean' } }),
+  HistoryEntry: object({
+    ...booking, event: object(eventDetails), canCancel: { type: 'boolean' },
+    redeemedTickets: {
+      type: 'array', items: positiveInteger, example: [],
+      description: 'Ticket numbers already admitted, in ascending order. Any admission prevents cancellation.',
+    },
+  }),
   BookingHistory: collection('bookings', 'HistoryEntry'),
+  TicketScan: object({ code: { type: 'string', description: 'Full text decoded from one ticket QR image.' } }),
+  TicketCheck: object({
+    ticket: object({
+      bookingReference: booking.bookingReference, eventId: booking.eventId,
+      ticketNumber: positiveInteger, tickets: booking.tickets,
+      canRedeem: { type: 'boolean' }, redeemedAt: { type: 'string', format: 'date-time', nullable: true },
+    }),
+  }),
 } satisfies Record<string, API.SchemaObject>;
