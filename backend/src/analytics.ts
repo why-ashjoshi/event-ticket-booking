@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { Router } from 'express';
+import { ApiError } from './errors.js';
 import { requireAdmin } from './authentication.js';
 import { eventFilterSql } from './event-filter.js';
 import { parseFilters, type EventFilters } from './event-input.js';
@@ -104,11 +105,12 @@ export function createAnalyticsRouter(db: DatabaseSync) {
   router.get('/', requireAdmin, (request, response) => {
     const query = request.query;
     const parsed = parseFilters(query);
-    if (parsed.error !== undefined) return response.status(400).json(parsed);
+    if (parsed.error !== undefined) throw new ApiError('BAD_REQUEST', parsed.error);
     const list = parseListOptions(query, 'analytics');
-    if ('error' in list) return response.status(400).json(list);
+    if ('error' in list) throw new ApiError('BAD_REQUEST', list.error);
     const report = dashboard(db, parsed.filters, list.options);
-    response.set('Cache-Control', 'no-store').status('error' in report ? 422 : 200).json(report);
+    if ('error' in report) throw new ApiError('UNPROCESSABLE_ENTITY', report.error);
+    response.set('Cache-Control', 'no-store').json(report);
   });
   return router;
 }

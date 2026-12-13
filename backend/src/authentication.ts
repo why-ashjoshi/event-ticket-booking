@@ -1,10 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { RequestHandler } from 'express';
+import { ApiError } from './errors.js';
 import { verifyToken } from './tokens.js';
 
 export const requireAdmin: RequestHandler = (_request, response, next) => {
   if (response.locals.user?.role !== 'admin') {
-    return response.status(403).json({ error: 'Administrator access is required.' });
+    throw new ApiError('FORBIDDEN', 'Administrator access is required.');
   }
   next();
 };
@@ -18,8 +19,8 @@ export function requireUser(db: DatabaseSync, signingKey: Buffer): RequestHandle
     const id = token && await verifyToken(token, signingKey);
     const user = id && findUser.get(id);
     if (!user) {
-      return response.set('WWW-Authenticate', 'Bearer').status(401)
-        .json({ error: 'A valid access token is required.' });
+      response.set('WWW-Authenticate', 'Bearer');
+      throw new ApiError('UNAUTHORIZED', 'A valid access token is required.');
     }
 
     response.locals.user = user;

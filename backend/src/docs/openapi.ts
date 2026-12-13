@@ -1,4 +1,5 @@
 import type { OpenAPIV3 as API } from 'openapi-types';
+import { errorStatus } from '../errors.js';
 import { defaultLimit, listSettings, maxLimit } from '../pagination.js';
 import { limits } from '../rate-limit.js';
 import { hoursAfterStart, hoursBeforeStart } from '../tickets.js';
@@ -21,26 +22,39 @@ function result(description: string, name: keyof typeof schemas, example?: objec
   return { description, headers: rateHeaders, content: { 'application/json': { schema: ref(name), example } } };
 }
 
-function error(description: string, message = description) {
-  return result(description, 'Error', { error: message });
+const errorHeaders: Record<string, API.HeaderObject> = {
+  'X-Error-Code': {
+    description: 'Stable error identifier for client logic.',
+    schema: { type: 'string', enum: Object.keys(errorStatus) },
+  },
+  'Cache-Control': { schema: { type: 'string', example: 'no-store' } },
+};
+
+function error(description: string, message = description, headers: API.ResponseObject['headers'] = rateHeaders) {
+  return { ...result(description, 'Error', { error: message }), headers: { ...headers, ...errorHeaders } };
 }
 
+const serverErrors = {
+  500: error('Internal server error.', undefined, {}),
+  503: error('The booking system is busy. Please try again.', undefined, {
+    'Retry-After': header('Seconds to wait before retrying.'),
+  }),
+};
+const jsonErrors = {
+  413: error('JSON body exceeds 100 KiB.', 'Request body too large.'),
+  415: error('Unsupported request encoding.'),
+};
 const limited = {
-  429: {
-    ...error('Request limit reached. Wait before retrying.', 'Too many requests. Please try again later.'),
-    headers: { ...rateHeaders, 'Retry-After': header('Seconds to wait before retrying.') },
-  },
-  503: {
-    ...error('The booking system is busy. Please try again.'),
-    headers: { 'Retry-After': header('Seconds to wait when the rate counter is busy, if supplied.') },
-  },
+  ...serverErrors,
+  429: error('Request limit reached. Wait before retrying.', 'Too many requests. Please try again later.', {
+    ...rateHeaders, 'Retry-After': header('Seconds to wait before retrying.'),
+  }),
 };
 const signedIn: API.ResponsesObject = {
   ...limited,
-  401: {
-    ...error('A valid access token is required.'),
-    headers: { ...rateHeaders, 'WWW-Authenticate': { schema: { type: 'string', example: 'Bearer' } } },
-  },
+  401: error('A valid access token is required.', undefined, {
+    ...rateHeaders, 'WWW-Authenticate': { schema: { type: 'string', example: 'Bearer' } },
+  }),
 };
 const admin = { ...signedIn, 403: error('Administrator access is required.') };
 const eventAdmin = {
@@ -98,7 +112,7 @@ function checkIn(action: 'verify' | 'redeem'): API.OperationObject {
     ].join(' '),
     requestBody: body('TicketScan', { code: 'ET1:' + referenceExample + ':1:replace-this-with-the-scanned-code' }),
     responses: {
-      ...admin,
+      ...admin, ...jsonErrors,
       200: result(redeem ? 'Ticket redeemed.' : 'Ticket checked. No entry recorded.', 'TicketCheck', { ticket: example }),
       400: error('Invalid event ID or scanned code.', 'Provide the full scanned ticket code.'),
       404: error('Ticket not found for this event.'),
@@ -145,6 +159,7 @@ export const openapi: API.Document = {
       'Register, then log in. Copy the token into **Authorize** without the Bearer prefix. Tokens last one hour.',
       '**Try it out** sends live requests to this server. Use a test account and test events.',
       'The API allows ' + limits.api + ' requests per IP per minute. Login, registration and checkout also have separate limits.',
+      'Errors include a JSON error message and an X-Error-Code header. Malformed JSON returns 400 (INVALID_JSON).',
     ].join('\n\n'),
   },
   servers: [{ url: '/' }],
@@ -179,6 +194,7 @@ export const openapi: API.Document = {
       get: {
         tags: ['Health'], operationId: 'health', summary: 'Check database connectivity', security: [],
         responses: {
+          ...serverErrors,
           200: { description: 'Healthy. Exempt from rate limits.', content: { 'application/json': { schema: ref('Health') } } },
         },
       },
@@ -189,7 +205,7 @@ export const openapi: API.Document = {
         description: 'The server assigns the user role. Omit role. Limit of ' + limits.register + ' attempts per IP per minute.',
         requestBody: body('Credentials', credentials),
         responses: {
-          ...limited, 201: result('Account created.', 'Registration'),
+          ...limited, ...jsonErrors, 201: result('Account created.', 'Registration'),
           400: error('Invalid credentials or a supplied role.', 'Roles are assigned by the server.'),
           409: error('This email is already registered.'),
         },
@@ -201,7 +217,7 @@ export const openapi: API.Document = {
         description: 'Limit of ' + limits.login + ' attempts per IP per minute.',
         requestBody: body('Credentials', credentials),
         responses: {
-          ...limited, 200: result('Signed token and account details.', 'Session'),
+          ...limited, ...jsonErrors, 200: result('Signed token and account details.', 'Session'),
           400: invalidCredentials, 401: error('Invalid email or password.'),
         },
       },
@@ -216,7 +232,7 @@ export const openapi: API.Document = {
         tags: ['Administration'], operationId: 'createEvent', summary: 'Create an event',
         requestBody: body('NewEvent', eventExample),
         responses: {
-          ...admin, 201: result('Created event with its generated ID.', 'EventResult', { event: created }),
+          ...admin, ...jsonErrors, 201: result('Created event with its generated ID.', 'EventResult', { event: created }),
           400: error('Invalid or missing event fields.', 'name must be a non-empty string.'),
           409: error('This event code already exists.'),
         },
@@ -239,7 +255,7 @@ export const openapi: API.Document = {
         description: 'Omitted fields keep their values. Use add-seats to increase availability.',
         parameters: [eventId], requestBody: body('EventChanges', edit),
         responses: {
-          ...eventAdmin, 200: result('Updated event.', 'EventResult', { event: updated }),
+          ...eventAdmin, ...jsonErrors, 200: result('Updated event.', 'EventResult', { event: updated }),
           409: error('Duplicate event code or changed availability.', 'This event code already exists.'),
         },
       },
@@ -257,7 +273,7 @@ export const openapi: API.Document = {
         tags: ['Administration'], operationId: 'addSeats', summary: 'Increase available seats',
         parameters: [eventId], requestBody: body('SeatAddition', addition),
         responses: {
-          ...eventAdmin, 200: result('Event with updated capacity.', 'EventResult', { event: expanded }),
+          ...eventAdmin, ...jsonErrors, 200: result('Event with updated capacity.', 'EventResult', { event: expanded }),
           400: error('Invalid event ID, seat increment or capacity.', 'seats must be a positive whole number.'),
         },
       },
@@ -268,7 +284,7 @@ export const openapi: API.Document = {
         description: 'Limit of ' + limits.booking + ' attempts per buyer per minute across events, including retries. Only a successful booking saves the key.',
         parameters: [eventId, checkoutKey], requestBody: body('TicketRequest', order),
         responses: {
-          ...bookingWrite,
+          ...bookingWrite, ...jsonErrors,
           201: result('Confirmed booking and remaining availability.', 'BookingResult', purchase),
           200: result('Retry. The original price and ID are preserved. Status and availability are current.', 'BookingResult', purchase),
           400: error('Invalid ID, quantity, key or total.', 'tickets must be a positive whole number.'),

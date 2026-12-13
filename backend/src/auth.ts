@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { Router } from 'express';
+import { ApiError } from './errors.js';
 import { hashPassword, verifyPassword } from './password.js';
 import { rateLimit } from './rate-limit.js';
 import { issueToken } from './tokens.js';
@@ -20,10 +21,10 @@ export function createAuthRouter(db: DatabaseSync, signingKey: Buffer) {
 
   router.post('/register', rateLimit(db, 'register'), async (request, response) => {
     if (request.body?.role !== undefined) {
-      return response.status(400).json({ error: 'Roles are assigned by the server.' });
+      throw new ApiError('BAD_REQUEST', 'Roles are assigned by the server.');
     }
     const credentials = parseCredentials(request.body);
-    if (credentials.error !== undefined) return response.status(400).json(credentials);
+    if (credentials.error !== undefined) throw new ApiError('BAD_REQUEST', credentials.error);
 
     const passwordHash = await hashPassword(credentials.password);
     const user = db.prepare(`
@@ -33,7 +34,7 @@ export function createAuthRouter(db: DatabaseSync, signingKey: Buffer) {
     `).get(credentials.email, passwordHash);
 
     if (!user) {
-      return response.status(409).json({ error: 'This email is already registered.' });
+      throw new ApiError('CONFLICT', 'This email is already registered.');
     }
 
     response.status(201).json({ user });
@@ -41,7 +42,7 @@ export function createAuthRouter(db: DatabaseSync, signingKey: Buffer) {
 
   router.post('/login', rateLimit(db, 'login'), async (request, response) => {
     const credentials = parseCredentials(request.body);
-    if (credentials.error !== undefined) return response.status(400).json(credentials);
+    if (credentials.error !== undefined) throw new ApiError('BAD_REQUEST', credentials.error);
 
     const account = db.prepare(`
       SELECT id, email, role, password_hash FROM users WHERE email = ?
@@ -49,7 +50,7 @@ export function createAuthRouter(db: DatabaseSync, signingKey: Buffer) {
     const hash = account?.password_hash;
     const matches = await verifyPassword(credentials.password, typeof hash === 'string' ? hash : undefined);
     if (!account || !matches) {
-      return response.status(401).json({ error: 'Invalid email or password.' });
+      throw new ApiError('UNAUTHORIZED', 'Invalid email or password.');
     }
 
     const { id, email, role } = account;

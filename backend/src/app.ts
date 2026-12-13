@@ -5,6 +5,7 @@ import { createAuthRouter } from './auth.js';
 import { requireUser } from './authentication.js';
 import { createBookingsRouter } from './booking-routes.js';
 import { createDocsRouter } from './docs/router.js';
+import { ApiError, errorHandler } from './errors.js';
 import { createEventsRouter } from './events.js';
 import { rateLimit } from './rate-limit.js';
 import { loadSigningKey } from './tokens.js';
@@ -25,6 +26,8 @@ export function createApp(db: DatabaseSync) {
   app.use('/api/admin/analytics', createAnalyticsRouter(db));
   app.use('/api/events', createEventsRouter(db));
   app.use('/api/bookings', createBookingsRouter(db));
+  app.use(() => { throw new ApiError('ROUTE_NOT_FOUND', 'Route not found.'); });
+  app.use(errorHandler());
 
   return app;
 }

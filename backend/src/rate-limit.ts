@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { RequestHandler } from 'express';
+import { ApiError } from './errors.js';
 
-const SQLITE_BUSY = 5;
 const windowMs = 60_000;
 export const limits = { api: 100, login: 10, register: 5, booking: 10 };
 type Scope = keyof typeof limits;
@@ -42,25 +42,15 @@ export function rateLimit(db: DatabaseSync, scope: Scope): RequestHandler {
     const client = scope === 'booking'
       ? String(response.locals.user.id)
       : createHash('sha256').update(request.ip ?? 'unknown').digest('hex');
-    let counter;
-    try {
-      counter = count(client, Date.now());
-    } catch (error) {
-      if (error instanceof Error && 'errcode' in error && error.errcode === SQLITE_BUSY) {
-        return response.set('Retry-After', '1').status(503)
-          .json({ error: 'The booking system is busy. Please try again.' });
-      }
-      throw error;
-    }
-    const { hits, reset } = counter;
+    const { hits, reset } = count(client, Date.now());
     response.set({
       'RateLimit-Limit': String(limit),
       'RateLimit-Remaining': String(Math.max(0, limit - hits)),
       'RateLimit-Reset': String(reset),
     });
     if (hits > limit) {
-      return response.set('Retry-After', String(reset)).set('Cache-Control', 'no-store')
-        .status(429).json({ error: 'Too many requests. Please try again later.' });
+      response.set('Retry-After', String(reset));
+      throw new ApiError('RATE_LIMITED', 'Too many requests. Please try again later.');
     }
     next();
   };
