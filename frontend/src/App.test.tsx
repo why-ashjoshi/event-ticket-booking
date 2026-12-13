@@ -22,7 +22,8 @@ const get = vi.fn<typeof fetch>()
 
 beforeEach(() => {
   get.mockReset().mockImplementation(async () => Response.json({ status: 'ok' }))
-  vi.stubGlobal('fetch', get)
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => url === '/api/auth/refresh'
+    ? Promise.resolve(new Response(null, { status: 401 })) : get(url, init))
 })
 
 describe('Guest navigation', () => {
@@ -30,9 +31,9 @@ describe('Guest navigation', () => {
     'takes a guest at %s to sign-in and remembers their destination',
     async (path) => {
       visit(path)
+      expect(await screen.findByRole('button', { name: 'Sign in' })).toBeVisible()
       expect(screen.getByTestId('location').textContent).toBe('/login ' + path)
-      expect(screen.getByText(/sign in/i)).toBeVisible()
-      expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+      expect(screen.getByLabelText('Email address')).toBeVisible()
       expect(await screen.findByText(/API connected/i)).toBeVisible()
       expect(get).toHaveBeenCalledTimes(1)
     },
@@ -41,7 +42,7 @@ describe('Guest navigation', () => {
   it('provides a way back from unknown links without redirecting every URL to login', async () => {
     const user = userEvent.setup()
     visit('/no-such-page')
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/page not found/i)
+    expect(await screen.findByRole('heading', { name: /page not found/i })).toBeVisible()
     await user.click(screen.getByRole('link', { name: /back to home/i }))
     expect(screen.getByTestId('location')).toHaveTextContent('/login')
     expect(await screen.findByText(/API connected/i)).toBeVisible()
