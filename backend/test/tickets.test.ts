@@ -160,6 +160,19 @@ describe('QR tickets', () => {
     await download(2).expect(409);
   });
 
+  it('leaves the ticket usable if recording admission fails and returns a generic ticket error', async () => {
+    const code = await scan();
+    db.exec(`
+      CREATE TEMP TRIGGER fail_admission BEFORE UPDATE OF redeemed_at_ms ON tickets
+      BEGIN SELECT RAISE(ABORT, 'simulated database error'); END;
+    `);
+    await check('redeem', code).expect(500, { error: 'Could not process the ticket.' });
+    db.exec('DROP TRIGGER fail_admission');
+    const result = await check('verify', code).expect(200);
+    expect(result.body.ticket.canRedeem).toBe(true);
+    await check('redeem', code).expect(200);
+  });
+
   it('admits exactly once across two connections, even after reopening the database', async () => {
     const code = await scan();
     const second = openDatabase(filename);
