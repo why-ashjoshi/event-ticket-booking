@@ -74,6 +74,33 @@ describe('Refresh tokens and logout', () => {
     await logout().set('Cookie', cookie(next)).expect(204).expect('Set-Cookie', /; Secure/);
   });
 
+  it('does not issue an already expired JWT during the final fractional second of a session', async () => {
+    vi.setSystemTime(start + 500);
+    const first = await login();
+    vi.setSystemTime(start + week + 100);
+    await refresh(cookie(first)).expect(401).expect('Set-Cookie', /^refreshToken=;/);
+  });
+
+  it('keeps a valid cookie usable after a rate-limited attempt', async () => {
+    const initial = cookie(await login());
+    for (let i = 0; i < 30; i++) await request(app).post('/api/auth/refresh').expect(401);
+    const limited = await refresh(initial).expect(429).expect('Retry-After', '60');
+    expect(limited.headers['set-cookie']).toBeUndefined();
+    vi.setSystemTime(start + 60_000);
+    await refresh(initial).expect(200);
+  });
+
+  it('replaces the previous browser session only after valid credentials', async () => {
+    const original = await login();
+    const attempt = () => request(app).post('/api/auth/login').set('Cookie', cookie(original));
+    await attempt().send({ ...credentials, password: 'wrong' }).expect(401);
+    await access(original.body.token).expect(200);
+    const replacement = await attempt().send(credentials).expect(200);
+    await access(original.body.token).expect(401);
+    await refresh(cookie(original)).expect(401);
+    await access(replacement.body.token).expect(200);
+  });
+
   it('refreshes after JWT expiry and restart, reading the current account without extending the deadline', async () => {
     const first = await login();
     vi.setSystemTime(start + 900_000);
