@@ -1,0 +1,478 @@
+# API reference
+
+[Back to eventmaxx](../README.md) · [Local setup](guide.md) · [Live Swagger UI](https://eventmaxx.onrender.com/api-docs/)
+
+- [Explore the API with Swagger UI](#explore-the-api-with-swagger-ui)
+- [Handle API errors](#handle-api-errors)
+- [Trace a request](#trace-a-request)
+- [API rate limits](#api-rate-limits)
+- [Register an account](#register-an-account)
+- [Log in](#log-in)
+- [Create and list events](#create-and-list-events)
+- [Search upcoming events](#search-upcoming-events)
+- [Paginate and sort results](#paginate-and-sort-results)
+- [Manage an event as an admin](#manage-an-event-as-an-admin)
+- [Book tickets](#book-tickets)
+- [Join an event waitlist](#join-an-event-waitlist)
+- [Booking emails](api.md#booking-emails)
+- [Find a booking by reference](#find-a-booking-by-reference)
+- [Download and check in QR tickets](#download-and-check-in-qr-tickets)
+- [View and cancel your bookings](#view-and-cancel-your-bookings)
+- [Admin analytics dashboard](#admin-analytics-dashboard)
+
+## Explore the API with Swagger UI
+
+With the backend running, open [Swagger UI](http://localhost:3000/api-docs) or download the [OpenAPI 3.0.3 document](http://localhost:3000/openapi.json). Substitute your port if you changed `PORT`. The server hosts the UI assets and the specification locally.
+
+1. Under **Authentication**, expand `POST /api/auth/register`, choose **Try it out**, enter test credentials and select **Execute**. Skip this step if you already have an account.
+2. Execute `POST /api/auth/login` with the same credentials. Copy the `token` value without quotes.
+3. Select **Authorize**, paste just the token under **bearerAuth**, then select **Authorize** and **Close**. Leave **refreshCookie** empty. The browser sends that cookie automatically. Reloading Swagger clears its bearer token while the cookie remains available.
+4. Execute `GET /api/events`. For an empty database, follow the admin promotion instructions below, then create an event under **Administration**.
+5. Under **Bookings**, use the returned event ID to book two tickets. Enter a unique `Idempotency-Key` to try a safe retry.
+6. Under **Tickets**, enter the numeric booking ID and ticket number 1 or 2 to get a QR image. For a cancellation demo, use an upcoming booking with no redeemed tickets.
+7. As an admin, open **Administration** and execute `GET /api/admin/analytics` to see how those purchases, cancellations and check-ins affect the totals.
+
+**Try it out sends real requests to the running API.** Changes affect its configured database and requests count toward the usual rate limits. Loading the documentation itself uses no API quota.
+
+When changing a route, update its definition in `backend/src/docs/openapi.ts` and the shared schemas in `backend/src/docs/schemas.ts`. Run `npm.cmd test -- test/openapi.test.ts` from `backend` to validate the specification and exercise the sample requests against an isolated database.
+
+## Handle API errors
+
+Use the HTTP status and `X-Error-Code` response header for client logic. The JSON body contains a message you can display. For example, a malformed JSON request to `POST /api/auth/login` returns this response.
+
+```http
+HTTP/1.1 400 Bad Request
+Content-Type: application/json; charset=utf-8
+Cache-Control: no-store
+X-Error-Code: INVALID_JSON
+
+{"error":"Malformed JSON body."}
+```
+
+| HTTP status | Error codes | What to do |
+| --- | --- | --- |
+| 400 | `BAD_REQUEST`, `INVALID_JSON`, `INVALID_PATH` | Check the input, compression, JSON syntax or URL encoding. |
+| 401, 403 | `UNAUTHORIZED`, `FORBIDDEN` | Check credentials or sign in again for 401. For 403, check the account role. |
+| 404 | `ROUTE_NOT_FOUND`, `NOT_FOUND` | Check the method and path for a missing route. For a missing resource, check the ID and account. |
+| 409 | `CONFLICT` | Refresh the relevant record and check the message before trying again. |
+| 413, 415 | `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_ENCODING` | Keep JSON within 100 KiB after decompression and use a supported encoding such as uncompressed UTF-8. |
+| 422 | `UNPROCESSABLE_ENTITY` | Narrow the dashboard filters to keep totals within the supported numeric range. |
+| 429, 503 | `RATE_LIMITED`, `DATABASE_BUSY` | Wait for the number of seconds in `Retry-After`. Reuse the original checkout key when retrying a purchase. |
+| 500 | `INTERNAL_ERROR`, `BOOKING_FAILED`, `TICKET_FAILED` | Check booking or ticket state before retrying a write. The response omits internal exception details. |
+
+The shared Express middleware in `backend/src/errors.ts` sends these responses. When adding a route, throw an `ApiError` with a client-safe message for expected failures. Let unexpected exceptions propagate to the middleware. Run `npm.cmd test -- test/errors.test.ts` from `backend` to check the error contract.
+
+## Trace a request
+
+Every response includes a fresh `X-Request-Id` UUID, even if logging is disabled. The server ignores IDs supplied by clients. Copy the ID from the response headers in Swagger UI or the browser's Network panel and search the server output for that value.
+
+The API writes one JSON object per line to standard output. To see the stream without npm script banners, run `npm.cmd run build` and then `node dist/server.js` from `backend`. A rate-limited login produces a record like this one.
+
+```json
+{"timestamp":"2026-12-13T08:55:46.476Z","event":"http.request","level":"warn","requestId":"3220ef96-60bf-456a-b903-a5783d30dfec","method":"POST","route":"/api/auth/login","status":429,"durationMs":1.05,"errorCode":"RATE_LIMITED"}
+```
+
+Set `LOG_LEVEL` before starting the server. For example, use `$env:LOG_LEVEL = 'warn'` in PowerShell to keep warnings and errors. Use `Remove-Item Env:LOG_LEVEL` to restore the default.
+
+| Level | Records emitted |
+| --- | --- |
+| `info` (default) | Startup, graceful shutdown and all requests |
+| `warn` | HTTP 4xx, interrupted requests and HTTP 5xx |
+| `error` | HTTP 5xx only |
+| `silent` (default in tests) | None |
+
+Invalid levels stop startup. The server writes no log files of its own. Each completed request records its duration in milliseconds and any public `X-Error-Code`. An interrupted response records `http.aborted` with a null status. Timestamps use UTC.
+
+Only server-defined route templates such as `/api/events/:id/book` appear in logs. Unmatched paths and requests rejected before route selection have a null route. The logger omits raw URLs, query values, client headers, IP addresses, request and response bodies, database messages and stack traces. Run `npm.cmd test -- test/logging.test.ts` to check correlation, filtering and privacy.
+
+## API rate limits
+
+Each counter starts a 60-second window on its first request. Login, registration, token refresh and purchase requests count toward both the general limit and their own limit. `GET /api/health` is exempt.
+
+| Requests | Limit per window | Counted by |
+| --- | ---: | --- |
+| All requests under `/api` except the health check | 100 | IP address |
+| `POST /api/auth/register` | 5 | IP address |
+| `POST /api/auth/login` | 10 | IP address |
+| `POST /api/auth/refresh` | 30 | IP address |
+| `POST /api/events/:id/book`, across all events | 10 | Signed-in account |
+
+The general check runs before JSON parsing. The route checks count attempts that reach the route, including invalid credentials and booking retries. The purchase limit applies after authentication. Hitting the purchase limit alone leaves booking history and cancellation available.
+
+Responses report the last limit checked in `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds). On HTTP 429, wait the number of seconds in `Retry-After`. A rejected request does not extend the window. Retry the same checkout with its original `Idempotency-Key` to avoid buying twice.
+
+Servers sharing the SQLite file share counters across restarts. Each limited request writes to SQLite, and the API periodically removes expired counters during traffic. If the database stays busy past the write timeout, the limiter returns HTTP 503 with a one-second retry delay. The API uses the direct connection address and ignores forwarded IP headers. Behind a reverse proxy, clients will share the proxy's quota unless Express is configured for the trusted proxy. Adjust the default limits in `backend/src/rate-limit.ts`.
+
+## Register an account
+
+Send a JSON body with `email` and `password` to `POST /api/auth/register`. For example, with the API running, open a second PowerShell window and run:
+
+```powershell
+Invoke-RestMethod -Method Post -Uri 'http://localhost:3000/api/auth/register' -ContentType 'application/json' -Body '{"email":"demo@example.com","password":"ExamplePassword123!"}'
+```
+
+The API returns HTTP 201 with the user's ID, normalized email and default role (`user`). It trims surrounding spaces and lowercases the email. Registering that email again returns 409. Supplying a role, an invalid email, or a missing or blank password returns 400.
+
+## Log in
+
+Use the registered credentials in the second PowerShell window. PowerShell stores the cookie in `$browserSession` and the access token in `$session.token`.
+
+```powershell
+$authUrl = 'http://localhost:3000/api/auth'
+$session = Invoke-RestMethod -Method Post -Uri "$authUrl/login" -SessionVariable browserSession -ContentType 'application/json' -Body '{"email":"demo@example.com","password":"ExamplePassword123!"}'
+$session.user
+$headers = @{ Authorization = "Bearer $($session.token)" }
+```
+
+Login returns HTTP 200 with `user` and a signed `token` valid for up to 15 minutes. A separate `Set-Cookie` header starts a seven-day session. Signing in again with that cookie replaces the previous session. Invalid input returns 400. An unknown email and an incorrect password both return 401 with the same message.
+
+Requests under `/api/events`, `/api/bookings`, `/api/waitlist` and `/api/admin` require an `Authorization: Bearer <token>` header. Use `-Headers $headers` with PowerShell requests. The API verifies the JWT, checks its session and reads the account's current role from SQLite. Missing or invalid tokens return 401. Event creation requires an admin and returns 403 for ordinary users.
+
+### Refresh and logout
+
+| Endpoint | Credentials and result |
+| --- | --- |
+| `POST /api/auth/refresh` | Send the current cookie. Returns 200 with a fresh `token`, current `user` and a replacement cookie. A missing, invalid, expired or reused cookie returns 401. |
+| `POST /api/auth/logout` | Revokes the session identified by the cookie. If no matching cookie exists, a valid bearer token can identify the session. Clears the cookie and returns 204, including on retries. |
+| `POST /api/auth/logout-all` | Requires a valid bearer token. Revokes every session for that account, clears the cookie and returns 204. |
+
+All three calls use an empty body. To renew access in the same PowerShell window, run both lines together. Update any copies of `$headers` used for purchases as well.
+
+```powershell
+$session = Invoke-RestMethod -Method Post -Uri "$authUrl/refresh" -WebSession $browserSession
+$headers = @{ Authorization = "Bearer $($session.token)" }
+```
+
+When finished, use `Invoke-RestMethod -Method Post -Uri "$authUrl/logout" -WebSession $browserSession` for this session or `Invoke-RestMethod -Method Post -Uri "$authUrl/logout-all" -WebSession $browserSession -Headers $headers` for all devices. Previously issued access tokens for revoked sessions stop working immediately. In Swagger UI, execute the API operation to revoke the session. Clearing **Authorize** alone only removes the local bearer token.
+
+**Run one refresh at a time across requests and browser tabs.** Every refresh consumes its cookie without extending the original seven-day deadline. The server remembers used token digests. Reusing one revokes the entire matching session, including the newest access and refresh tokens. Other logins stay active. If refresh returns 401, sign in again. This design follows the rotation and replay handling described in [RFC 9700 section 4.14.2](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2).
+
+The browser cookie is `HttpOnly`, `SameSite=Strict` and scoped to `/api/auth`. Production adds `Secure` and expects HTTPS. Serve the frontend and API from the same origin, or proxy `/api` through the frontend dev server. Preserve the public Host header at a reverse proxy. The API rejects cross-origin browser requests to login, refresh and logout. Keep the access token in memory and use the cookie to refresh after a page reload.
+
+SQLite schema version 11 adds sessions and SHA-256 digests of random refresh tokens. Upgrading requires a new login for users with older JWTs. Database cleanup removes expired sessions on login. Logout, replay and account deletion remove the affected sessions and their associated digests. Run `npm.cmd test -- test/sessions.test.ts` from `backend` to exercise the lifecycle.
+
+### Signing key
+
+For local development, the API generates a random key on startup by default. Restarting then invalidates outstanding access JWTs. Unexpired refresh cookies still work with the same SQLite database. To keep access tokens valid across restarts and server instances, set `JWT_SECRET` in the server environment. To generate a key for the current PowerShell session, run this once in the server terminal.
+
+```powershell
+$env:JWT_SECRET = node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+npm.cmd run dev
+```
+
+With `NODE_ENV=production`, the server requires a configured secret of at least 32 bytes. Supply a persistent random value through the hosting platform's secret settings.
+
+## Create and list events
+
+From `backend` in the PowerShell window where you logged in, promote the registered demo account. If you set `DATABASE_PATH`, use the same file as the server. The change takes effect on the next request, including for existing tokens.
+
+```powershell
+npm.cmd run admin:promote -- demo@example.com
+```
+
+Use `POST /api/events` to create an event. This example schedules it for tomorrow and generates a fresh event code each time.
+
+```powershell
+$event = @{
+  eventCode = 'PUN-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+  name = 'Acoustic Evening'
+  venue = 'Pune Amphitheatre'
+  category = 'concert'
+  startsAt = [DateTime]::UtcNow.AddDays(1).ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
+  ticketPrice = 499.95
+  seatsAvailable = 50
+} | ConvertTo-Json
+$created = Invoke-RestMethod -Method Post -Uri 'http://localhost:3000/api/events' -Headers $headers -ContentType 'application/json' -Body $event
+$listing = Invoke-RestMethod -Uri 'http://localhost:3000/api/events' -Headers $headers
+$listing.events | Format-Table
+```
+
+Creation returns 201 with the saved `event` and its generated ID. The server trims and uppercases event codes. Reusing a code returns 409. Invalid fields return 400. Send a timestamp with a UTC offset or `Z`, a non-negative ticket price in rupees with up to two decimal places, and a non-negative whole number of available seats. SQLite stores prices in paise and start times in Unix milliseconds.
+
+All signed-in users can call `GET /api/events`. The `events` array includes free and sold-out events, ordered by start time and then ID. An event drops out of the list as soon as it starts. The API returns timestamps in UTC.
+
+## Search upcoming events
+
+Use `GET /api/events/search` with the bearer token from login. For example, after creating the sample event, run this in the same PowerShell window.
+
+```powershell
+$results = Invoke-RestMethod -Uri 'http://localhost:3000/api/events/search?name=acoustic&venue=Pune&category=concert&minPrice=400&maxPrice=500' -Headers $headers
+$results.events | Format-Table
+```
+
+| Query parameters | Matching rule |
+| --- | --- |
+| `name`, `venue` | Case-insensitive substring. Punctuation such as `%` and `_` is literal. |
+| `category` | Full category name, case-insensitive. |
+| `fromDate`, `toDate` | Inclusive event start times. A date like `2030-05-21` covers the whole UTC day. Use a timestamp like `2030-05-21T18:30:00%2B05:30` for a precise instant. Encode a positive offset's plus sign as `%2B`. |
+| `minPrice`, `maxPrice` | Inclusive ticket prices in rupees. Zero includes free events. Use at most two decimal places. |
+
+All supplied filters must match. Either end of a range can be omitted. An empty query returns the same upcoming events as the listing. No matches returns HTTP 200 with `{"events":[]}`. Blank, repeated or malformed filter values and reversed ranges return HTTP 400 with a field-specific error.
+
+## Paginate and sort results
+
+Send `page` or `limit` to request a page. Omitting both returns the full matching list in the original response format, even when sorting. Each parameter accepts one value.
+
+| Endpoint | `sortBy` choices | Default order |
+| --- | --- | --- |
+| `GET /api/events` and `GET /api/events/search` | `startsAt`, `ticketPrice` | Earliest event first (`startsAt`, `asc`) |
+| `GET /api/bookings/me` | `bookedAt`, `startsAt`, `ticketPrice`, `totalPrice` | Newest booking first (`bookedAt`, `desc`) |
+
+Use `order=asc` or `order=desc`. Equal values are ordered by ID in the same direction. Booking prices reflect the purchase, while `startsAt` uses the current event schedule. Booking history and its totals include only the signed-in buyer's records.
+
+For example, get the five cheapest upcoming events in Pune, then inspect the page metadata.
+
+```powershell
+$url = 'http://localhost:3000/api/events/search?venue=Pune&page=1&limit=5&sortBy=ticketPrice&order=asc'
+$results = Invoke-RestMethod -Uri $url -Headers $headers
+$results.events | Format-Table id, name, ticketPrice, startsAt
+$results.pagination
+```
+
+Pages start at 1. Supplying only `page` requests 10 items. Supplying only `limit` requests page 1. The limit must be a whole number from 1 to 100. Invalid, repeated or unsupported values for these four options return HTTP 400.
+
+If 12 events match the filters, the first page includes this metadata alongside `events`.
+
+```json
+{ "page": 1, "limit": 5, "total": 12, "totalPages": 3 }
+```
+
+Page 3 contains two results. Page 4 returns an empty array with the same totals. If nothing matches, both totals are zero. Each request uses a single database snapshot for its rows and count. New bookings or event changes between requests can shift later pages.
+
+## Manage an event as an admin
+
+Use the ID returned by the creation example. These commands edit the sample event's venue and add 10 seats.
+
+```powershell
+$eventUrl = "http://localhost:3000/api/events/$($created.event.id)"
+Invoke-RestMethod -Method Put -Uri $eventUrl -Headers $headers -ContentType 'application/json' -Body '{"venue":"Pune Concert Hall"}'
+Invoke-RestMethod -Method Post -Uri "$eventUrl/add-seats" -Headers $headers -ContentType 'application/json' -Body '{"seats":10}'
+```
+
+| Endpoint | Result |
+| --- | --- |
+| `PUT /api/events/:id` | Accepts a complete edit or just the changed details. Omitted fields retain their values. A duplicate event code or a seat count that differs from current availability returns 409. |
+| `POST /api/events/:id/add-seats` | Adds seats and processes the waitlist in one transaction. The response shows availability after confirmed bookings. Both this endpoint and PUT return 200 with the updated `event`. |
+| `DELETE /api/events/:id` | Returns 204 on deletion. Events with booking history return 409. Deleted IDs are retired so a retried request cannot delete a replacement event. |
+
+All three operations require admin access. Invalid IDs and invalid input return 400, missing authentication returns 401, ordinary accounts receive 403, and missing events return 404.
+
+## Book tickets
+
+Any signed-in account can use `POST /api/events/:id/book`. Continue with the event above, which now has 60 seats. This request books two tickets at ₹499.95 each, leaving 58 seats and a confirmed total of ₹999.90.
+
+```powershell
+$purchaseHeaders = $headers.Clone()
+$purchaseHeaders['Idempotency-Key'] = [guid]::NewGuid().ToString()
+$purchase = Invoke-RestMethod -Method Post -Uri "$eventUrl/book" -Headers $purchaseHeaders -ContentType 'application/json' -Body '{"tickets":2}'
+$purchase.booking
+$purchase.seatsAvailable
+```
+
+The API returns 201 with `booking` and `seatsAvailable`. The booking contains `id`, `bookingReference`, `userId`, `eventId`, `tickets`, `ticketPrice`, `totalPrice`, `bookedAt` in UTC and `status`. The authenticated account and the event's current price determine the buyer and amount. A later price edit preserves the original total.
+
+The API requires a positive whole number of tickets. Invalid quantities return 400. A missing event returns 404. If the event has started or too few seats remain, the API returns 409. SQLite checks capacity and start time, deducts seats and records the purchase in one transaction. If recording the purchase fails, the transaction restores the original seat count.
+
+To try deletion, use a separate event with no booking history. Running `Invoke-RestMethod -Method Delete -Uri $eventUrl -Headers $headers` against the booked event returns 409.
+
+### Retry a purchase safely
+
+Generate one key per checkout. If the response is lost, repeat only the `$purchase = Invoke-RestMethod ...` line with the same headers and body. Generate a fresh key for each intentional purchase. Without the optional `Idempotency-Key` header, each request attempts a separate purchase.
+
+| HTTP status | What happens with a key |
+| --- | --- |
+| 201 | The first successful purchase saves the key with the booking and deducts seats once. A failed purchase leaves the key available. |
+| 200 | The same buyer retries with the same event and quantity. The response contains the original booking ID and price, current booking status and current seat availability. A cancelled booking stays cancelled. |
+| 409 | The buyer reused a saved key for another event or ticket count. No seats change. |
+| 400 | The key is invalid. Use 1–128 ASCII letters, digits, dots, underscores, colons or hyphens. |
+
+Keys are case-sensitive and scoped to the signed-in account. SQLite retains each key with its booking across server restarts. The server checks the key under the same write lock used to reserve seats, so simultaneous retries can return the original booking even when it took the last seat.
+
+## Join an event waitlist
+
+**Joining authorizes an automatic booking** at the server's ticket price when you join. The API records the price in paise and keeps it even if the event price changes. A pending entry creates no booking or revenue. This application does not process payments.
+
+| Authenticated endpoint | Result |
+| --- | --- |
+| `POST /api/events/:id/waitlist` | Send `{"tickets":1}` using the event ID. Returns 201 with your `entry`, including its ID, quantity, price per ticket, join time and position. |
+| `GET /api/waitlist/me` | Returns 200 with your pending `entries` in join order. Position 1 is the first group for that event. |
+| `DELETE /api/waitlist/:id` | Use the **entry ID** to withdraw. Returns 204 and rechecks the queue. A missing, fulfilled, expired or other user's entry returns 404. |
+
+For a local demo, choose an upcoming sold-out event from the listing. Sign in with an account that has no booking for it. The following PowerShell commands join the queue and show your position.
+
+```powershell
+$api = 'http://localhost:3000/api'
+$shows = (Invoke-RestMethod -Uri "$api/events" -Headers $headers).events
+$show = $shows | Where-Object { $_.seatsAvailable -eq 0 -or $_.waitlistOnly } | Select-Object -First 1
+if (-not $show) { throw 'Choose or create a sold-out event first.' }
+$joined = Invoke-RestMethod -Method Post -Uri "$api/events/$($show.id)/waitlist" -Headers $headers -ContentType 'application/json' -Body '{"tickets":1}'
+$joined.entry
+(Invoke-RestMethod -Uri "$api/waitlist/me" -Headers $headers).entries
+```
+
+To leave before confirmation, run `Invoke-RestMethod -Method Delete -Uri "$api/waitlist/$($joined.entry.id)" -Headers $headers`. To test automatic booking, keep the entry and have an admin add enough seats or a buyer cancel a booking. Check `GET /api/bookings/me` for the confirmed booking and reference. Normal QR and cancellation rules apply.
+
+### Queue rules
+
+- Join only before the start, when the event is sold out or already has a queue. Each account may have one pending entry per event. An existing confirmed booking also prevents joining that event.
+- Request a positive whole number of tickets up to the event's total capacity. A zero-capacity event accepts single-ticket requests until an admin adds seats. Invalid quantities return 400. Ineligible or duplicate requests return 409.
+- Requests are processed in arrival order. If the first group needs two seats and one opens, it stays available for that group. Listings and search return `waitlistOnly: true` while the queue has priority. Direct purchases return 409 even when `seatsAvailable` is positive.
+- A cancellation, seat addition or withdrawal processes as many complete groups as possible before the database transaction commits. A failed booking rolls back the entire change. The response reports the remaining seats.
+- Entries expire at the event start. Editing an event after it starts cannot revive the old queue. Deleting an event with no booking history removes its pending requests.
+
+Run `npm.cmd test -- test/waitlist.test.ts` from `backend` to exercise these rules.
+
+## Booking emails
+
+The server queues a confirmation after checkout, a cancellation notice after successful cancellation, and a waitlist confirmation when a group receives seats. Joining the queue alone sends nothing. Each message goes to the affected account's registered email. A waitlist promotion generates one confirmation. An idempotent checkout replay generates no additional message.
+
+The HTML and plain-text versions include the booking reference, event name, venue, UTC start, ticket quantity and total in INR. QR codes remain behind authenticated API access. An API success confirms the database change. Delivery runs separately.
+
+### Preview locally
+
+The default `EMAIL_MODE=preview` needs no provider or credentials. Start the backend and book a ticket using Swagger UI. After a few seconds, open the latest `.eml` file in an email viewer. From the `backend` directory, you can find the files with this PowerShell command.
+
+```powershell
+Get-ChildItem -Path .\data\mail -Filter *.eml | Sort-Object LastWriteTime -Descending
+```
+
+Use `EMAIL_PREVIEW_DIR` to choose another private directory. Preview files contain addresses and booking details. The default directory is ignored by Git. Keep these files out of public folders and submission materials.
+
+### Send via SMTP
+
+Only enable SMTP for accounts intended to receive mail. Set the variables below in the server environment, or copy the example into an untracked `backend/.env` file and replace the placeholders locally. From `backend`, run `npm.cmd run build` followed by `node --env-file=.env dist/server.js` for that file. Use the provider's authorized sender address.
+
+```dotenv
+EMAIL_MODE=smtp
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USER=replace-with-provider-username
+SMTP_PASS=replace-with-provider-password
+EMAIL_FROM=tickets@example.com
+```
+
+Port 465 uses TLS from the start. Other ports require STARTTLS. The default port is 587. The server validates configuration at startup. SMTP connections occur when a message is ready. Workers process only jobs created for their configured mode, so switching to SMTP leaves old preview jobs local. Use the same mode for all server instances sharing the database.
+
+### Delivery and retries
+
+- SQLite schema version 10 adds `email_outbox`. Existing bookings receive no retroactive email. The booking transaction also saves the message details, so a rollback removes both changes.
+- A worker polls every second and claims a message for five minutes. It releases the database lock before delivery. Other workers skip that claim. A cancellation waits for any earlier confirmation for the same booking to finish or exhaust its retries.
+- After a delivery failure, the next attempts run after 1, 2, 4 and 8 minutes. After five attempts the job is marked `failed`. Unsafe recipient lists fail immediately. A restart preserves pending jobs.
+- The worker reuses a stable Message-ID on retry. A crash after SMTP acceptance and before the database update can still cause duplicate delivery. A `sent` status means the SMTP server accepted the message. Inbox placement depends on the provider.
+- Logs include the job ID, attempt and outcome. They omit addresses, message bodies and raw SMTP errors. Successful jobs clear their stored payload. Failed jobs retain their snapshot in the private database.
+
+To investigate a failed job, match the log's `jobId` to `email_outbox.id`. Inspect the status and attempt count locally before deciding whether to resubmit. Run `npm.cmd test -- test/email.test.ts test/email-delivery.test.ts` to test the queue, templates and retries without contacting an SMTP provider.
+
+## Find a booking by reference
+
+Each successful purchase receives one server-generated reference such as `BK-7K9M-P4RX-2W6H`, regardless of ticket quantity. An idempotent retry returns the same reference. It remains visible after cancellation. A new purchase gets a new reference. On startup, the version 7 database upgrade assigns references to existing bookings, including cancelled ones.
+
+Use the reference from the purchase above to find it in the signed-in buyer's history.
+
+```powershell
+$reference = $purchase.booking.bookingReference
+$match = Invoke-RestMethod -Uri "http://localhost:3000/api/bookings/me?bookingReference=$reference" -Headers $headers
+$match.bookings | Format-Table id, bookingReference, tickets, totalPrice, status
+```
+
+The filter accepts a complete reference in either case and trims surrounding whitespace. A valid reference with no match in your account returns HTTP 200 with an empty list, including when it belongs to another buyer. A malformed, blank or repeated reference returns HTTP 400. Pagination and sorting still apply. The cancellation route continues to use the numeric booking ID.
+
+## Download and check in QR tickets
+
+Each ticket in a booking has its own QR code, so a group can arrive separately. Only the original buyer can download it. Use the numeric booking ID and a ticket number from 1 through the purchased quantity. The API creates each code on its first download and keeps it across restarts. Older bookings work without being rebooked.
+
+The following PowerShell request saves the first ticket in a temporary file. Treat the image and its decoded text as private. Anyone holding a copy can present it for the first admission.
+
+```powershell
+$ticketUrl = "http://localhost:3000/api/bookings/$($purchase.booking.id)/tickets/1/qr"
+$ticketPath = Join-Path $env:TEMP "$($purchase.booking.bookingReference)-1.png"
+Invoke-WebRequest -Uri $ticketUrl -Headers $headers -OutFile $ticketPath
+$ticketPath
+```
+
+The API returns a PNG with `Cache-Control: private, no-store`. The image encodes a booking reference, a ticket number and a random value. A scanner must submit the complete decoded text. The code contains no email or login token.
+
+### Check a ticket as an admin
+
+Use a local QR reader to decode the image. In Swagger UI, authorize as an admin, select the event ID for the entrance and replace the example `code` with the scanned text. The PowerShell equivalent below uses the demo account promoted earlier.
+
+```powershell
+$scan = @{ code = (Read-Host 'Paste the full text from the QR reader') } | ConvertTo-Json
+$check = Invoke-RestMethod -Method Post -Uri "$eventUrl/tickets/verify" -Headers $headers -ContentType 'application/json' -Body $scan
+$check.ticket
+```
+
+Verification leaves the ticket unused. The default admission window opens two hours before the current event start and closes exactly six hours after the start. The opening and closing offsets live in `backend/src/tickets.ts`. For an early scan, verification returns `canRedeem: false`. The example event scheduled for tomorrow will be too early for admission. To try immediate redemption, create a separate test event starting in one hour and book it.
+
+**Admit one person only after a successful redemption.** The following operation records the admin and timestamp, and prevents cancellation of the entire booking. Use a separate booking if you also want to try cancellation.
+
+```powershell
+if ($check.ticket.canRedeem) {
+  $entry = Invoke-RestMethod -Method Post -Uri "$eventUrl/tickets/redeem" -Headers $headers -ContentType 'application/json' -Body $scan
+  $entry.ticket
+}
+```
+
+| Endpoint | Who can use it | Success |
+| --- | --- | --- |
+| `GET /api/bookings/:id/tickets/:ticketNumber/qr` | Buyer | 200 with the individual ticket PNG |
+| `POST /api/events/:id/tickets/verify` | Admin | 200 with event ID, booking reference, ticket number, quantity, eligibility and a null redemption time |
+| `POST /api/events/:id/tickets/redeem` | Admin | 200 with the redeemed ticket and UTC `redeemedAt` timestamp |
+
+Invalid input returns 400. Authentication is required, and non-admin scans return 403. A ticket missing from the buyer's booking or a code that does not match the selected event returns 404. Cancelled, redeemed and closed tickets return 409, as does early redemption. Concurrent redemptions can succeed only once. Ticket scans never change seat availability.
+
+## View and cancel your bookings
+
+Use the same account and purchase from the example above. The cancellation URL takes the booking ID. Use the event ID only when booking tickets.
+
+```powershell
+$bookingsUrl = 'http://localhost:3000/api/bookings'
+$history = Invoke-RestMethod -Uri "$bookingsUrl/me" -Headers $headers
+$history.bookings | Format-Table id, bookingReference, eventId, tickets, totalPrice, status, redeemedTickets, canCancel
+$result = Invoke-RestMethod -Method Post -Uri "$bookingsUrl/$($purchase.booking.id)/cancel" -Headers $headers
+$result.booking
+$result.seatsAvailable
+```
+
+`GET /api/bookings/me` returns the signed-in user's bookings, newest first. Each entry includes the price paid, current event details in `event`, the ticket numbers already admitted in `redeemedTickets`, and a boolean `canCancel`. Past and cancelled bookings stay visible. An account with no purchases gets an empty `bookings` array.
+
+`POST /api/bookings/:id/cancel` marks the booking as `cancelled` and returns its tickets to the event in one transaction. With no waitlist in this example, availability rises from 58 to 60. If a queue exists, the response reports the seats left after automatic bookings. The server checks the current start time on every cancellation. Only the original buyer can cancel, even if another account has admin access.
+
+| HTTP status | Cancellation result |
+| --- | --- |
+| 200 | The response includes the updated `booking` and `seatsAvailable`. |
+| 400 | The booking ID is invalid. |
+| 401 | A valid login token is required. |
+| 404 | The booking is missing or belongs to another account. |
+| 409 | The booking was already cancelled, a ticket was redeemed or the event has started. |
+
+## Admin analytics dashboard
+
+`GET /api/admin/analytics` requires a signed-in admin. The API checks the account's current role on every request. Use the promoted demo account from the event creation example.
+
+```powershell
+$url = 'http://localhost:3000/api/admin/analytics?sortBy=revenue&order=desc&page=1&limit=10'
+$report = Invoke-RestMethod -Uri $url -Headers $headers
+$report.summary
+$report.popularEvents | Format-Table eventId, eventCode, name, ticketsSold
+$report.events | Format-Table name, ticketsSold, revenue, occupancyRate, checkedIn, attendanceRate
+```
+
+The response includes a UTC `generatedAt` timestamp, `currency` set to `INR`, and three views of the same data. `summary` covers all matches. `popularEvents` ranks up to five events with confirmed sales by ticket count, breaking ties by ascending event ID. `events` contains the per-event results. The report omits buyer details, booking references and QR codes.
+
+| Metric | How to read it |
+| --- | --- |
+| `totalEvents`, `upcomingEvents` | All matching events, including past events, and the subset starting after the report timestamp. |
+| `confirmedBookings`, `cancelledBookings` | Number of purchases in each status. Each group booking counts once. |
+| `ticketsSold`, `ticketsCancelled` | Ticket quantities for confirmed and cancelled purchases respectively. Free tickets count. |
+| `revenue` | Confirmed booking value in rupees at the original purchase prices. The system does not track payment settlement. |
+| `capacity`, `seatsAvailable` | Current capacity equals remaining seats plus confirmed tickets. Seat additions increase capacity. |
+| `occupancyRate` | Percentage of capacity booked. |
+| `cancellationRate` | Percentage of all bookings cancelled. |
+| `checkedIn`, `attendanceRate` | Redeemed tickets and the percentage of confirmed tickets redeemed so far. Downloads and verification leave both unchanged. |
+
+Summary percentages use the combined counts across all matching events, including upcoming ones. Rates use a 0–100 scale, round to two decimal places and return zero for an empty denominator. For example, two confirmed tickets in a 50-seat event give 4% occupancy. After one redemption, attendance is 50%.
+
+The dashboard accepts the same seven filters as event search. `fromDate` and `toDate` apply to current event start times, including the full UTC day when given a date. Price filters apply to the current advertised price. Only the event table uses `page` and `limit`. Omit both to get every matching row. Sort by `startsAt` (default), `ticketsSold`, `revenue`, `checkedIn` or `cancelledBookings` with `order=asc` (default) or `order=desc`.
+
+Invalid filters or list options return 400, a missing or invalid token returns 401, and a non-admin account receives 403. If a total exceeds safe numeric precision, the API returns 422. Narrow the filters to reduce the reporting range.
