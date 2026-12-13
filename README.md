@@ -121,7 +121,9 @@ All three operations require admin access. Invalid IDs and invalid input return 
 Any signed-in account can use `POST /api/events/:id/book`. Continue with the event above, which now has 60 seats. This request books two tickets at ₹499.95 each, leaving 58 seats and a confirmed total of ₹999.90.
 
 ```powershell
-$purchase = Invoke-RestMethod -Method Post -Uri "$eventUrl/book" -Headers $headers -ContentType 'application/json' -Body '{"tickets":2}'
+$purchaseHeaders = $headers.Clone()
+$purchaseHeaders['Idempotency-Key'] = [guid]::NewGuid().ToString()
+$purchase = Invoke-RestMethod -Method Post -Uri "$eventUrl/book" -Headers $purchaseHeaders -ContentType 'application/json' -Body '{"tickets":2}'
 $purchase.booking
 $purchase.seatsAvailable
 ```
@@ -131,6 +133,19 @@ The API returns 201 with `booking` and `seatsAvailable`. The booking contains `i
 The API requires a positive whole number of tickets. Invalid quantities return 400. A missing event returns 404. If the event has started or too few seats remain, the API returns 409. SQLite checks capacity and start time, deducts seats and records the purchase in one transaction. If recording the purchase fails, the transaction restores the original seat count.
 
 To try deletion, use a separate event with no booking history. Running `Invoke-RestMethod -Method Delete -Uri $eventUrl -Headers $headers` against the booked event returns 409.
+
+### Retry a purchase safely
+
+Generate one key per checkout. If the response is lost, repeat only the `$purchase = Invoke-RestMethod ...` line with the same headers and body. Generate a fresh key for each intentional purchase. Without the optional `Idempotency-Key` header, each request attempts a separate purchase.
+
+| HTTP status | What happens with a key |
+| --- | --- |
+| 201 | The first successful purchase saves the key with the booking and deducts seats once. A failed purchase leaves the key available. |
+| 200 | The same buyer retries with the same event and quantity. The response contains the original booking ID and price, current booking status and current seat availability. A cancelled booking stays cancelled. |
+| 409 | The buyer reused a saved key for another event or ticket count. No seats change. |
+| 400 | The key is invalid. Use 1–128 ASCII letters, digits, dots, underscores, colons or hyphens. |
+
+Keys are case-sensitive and scoped to the signed-in account. SQLite retains each key with its booking across server restarts. The server checks the key under the same write lock used to reserve seats, so simultaneous retries can return the original booking even when it took the last seat.
 
 ## View and cancel your bookings
 
@@ -187,5 +202,7 @@ Codex implemented the admin update, seat addition and deletion routes and wrote 
 Codex wrote the booking tests, added the bookings schema and implemented the transaction that reserves seats and saves the purchase. It replaced the temporary deletion check with a real booking, simulated a failed insert to verify rollback, and ran two servers against the same SQLite file to check the last-seat race.
 
 Codex wrote the booking history and cancellation tests and implemented both endpoints. It tested buyer isolation, changes to event schedules, simultaneous cancellation attempts and rollback after a failed seat update. It also updated the capacity check to account for confirmed tickets that might later be returned.
+
+Codex wrote nine failing tests for booking retries and implemented the optional `Idempotency-Key` header and database migration. It verified that an existing booking survived the upgrade and that 20 pairs of simultaneous requests across two servers produced exactly 20 bookings.
 
 For submission, preserve the full original assessment conversations in the repository-root `prompts/` directory or provide public share links as permitted by the brief. This includes the planning and setup session.
